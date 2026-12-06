@@ -161,8 +161,11 @@ def propagate_uniform_grid(sheets_data: Dict[str, Any]) -> Dict[str, Any]:
     c_avg = sum(s["utm_to_norm_affine"]["c"] for _, _, s in anchors) / len(anchors)
     d_avg = sum(s["utm_to_norm_affine"]["d"] for _, _, s in anchors) / len(anchors)
 
-    # Fit tile-center projected coordinates (E_center, N_center) as linear function of (row, col)
-    design_rc = []
+    # Fit tile-center projected coordinates (E_center, N_center) as a function of (row, col).
+    # With 2 anchors (north-up grid), decouple E(col) and N(row) so 2 equations uniquely solve 2 unknowns.
+    # With 3+ non-collinear anchors, fit the full 2D plane [r, c, 1] to also capture any grid rotation.
+    rows_arr = []
+    cols_arr = []
     centers_e = []
     centers_n = []
     for r, c, sheet in anchors:
@@ -170,13 +173,23 @@ def propagate_uniform_grid(sheets_data: Dict[str, Any]) -> Dict[str, Any]:
         u_mid = 0.5 * (nl["u_min"] + nl["u_max"])
         v_mid = 0.5 * (nl["v_min"] + nl["v_max"])
         e_mid, n_mid = invert_affine(sheet["utm_to_norm_affine"], u_mid, v_mid)
-        design_rc.append([r, c, 1.0])
+        rows_arr.append(r)
+        cols_arr.append(c)
         centers_e.append(e_mid)
         centers_n.append(n_mid)
 
-    mat_rc = np.asarray(design_rc, dtype=float)
-    e_coeffs, _, _, _ = np.linalg.lstsq(mat_rc, np.asarray(centers_e, dtype=float), rcond=None)
-    n_coeffs, _, _, _ = np.linalg.lstsq(mat_rc, np.asarray(centers_n, dtype=float), rcond=None)
+    mat_rc = np.column_stack([rows_arr, cols_arr, np.ones(len(anchors))])
+    use_full_plane = len(anchors) >= 3 and int(np.linalg.matrix_rank(mat_rc)) >= 3
+    if use_full_plane:
+        e_coeffs, _, _, _ = np.linalg.lstsq(mat_rc, np.asarray(centers_e, dtype=float), rcond=None)
+        n_coeffs, _, _, _ = np.linalg.lstsq(mat_rc, np.asarray(centers_n, dtype=float), rcond=None)
+    else:
+        col_mat = np.column_stack([cols_arr, np.ones(len(anchors))])
+        row_mat = np.column_stack([rows_arr, np.ones(len(anchors))])
+        e_c, e_0 = np.linalg.lstsq(col_mat, np.asarray(centers_e, dtype=float), rcond=None)[0]
+        n_r, n_0 = np.linalg.lstsq(row_mat, np.asarray(centers_n, dtype=float), rcond=None)[0]
+        e_coeffs = np.array([0.0, float(e_c), float(e_0)])
+        n_coeffs = np.array([float(n_r), 0.0, float(n_0)])
 
     updated_count = 0
     for sheet in sheets_data["sheets"]:
