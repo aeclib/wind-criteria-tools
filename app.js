@@ -5,7 +5,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc =
 
 const BASE_PDF_SCALE = 2.25;
 const MIN_ZOOM = 0.25;
-const MAX_ZOOM = 6.0;
+const MAX_ZOOM = 8.0;
 
 const state = {
   indexData: null,
@@ -14,7 +14,9 @@ const state = {
   tileBytesCache: new Map(), // tileUrl -> Uint8Array (raw single-page PDF bytes)
   criteriaGridCache: new Map(), // gridPath -> { width, height, data: Uint8ClampedArray }
   activeSite: null, // { lat, lon, label }
+  activeProjected: null, // { easting, northing }
   activeJurisdiction: null, // sheets.json object
+  activeLayer: null, // { id, label, tile_base_url, sheets }
   matchedSheets: [], // [{ sheet, u, v, edgeMargin }]
   activeSheet: null, // sheet object
   activePin: null, // { u, v } or null when manually browsing
@@ -47,6 +49,7 @@ const els = {
   browseSheet: document.getElementById("browse-sheet"),
   browseOpenBtn: document.getElementById("browse-open-btn"),
   calibrationNote: document.getElementById("calibration-note"),
+  layerSwitcher: document.getElementById("layer-switcher"),
   viewerTitle: document.getElementById("viewer-title"),
   viewerViewport: document.getElementById("viewer-viewport"),
   emptyState: document.getElementById("empty-state"),
@@ -107,6 +110,42 @@ function applyAffine(affine, easting, northing) {
 
 function neatlineEdgeMargin(u, v, nl) {
   return Math.min(u - nl.u_min, nl.u_max - u, v - nl.v_min, nl.v_max - v);
+}
+
+function getJurisdictionLayers(sheetsData) {
+  if (!sheetsData) return [];
+  const primary = {
+    id: sheetsData.primary_layer_id || "kzt",
+    label: sheetsData.primary_layer_label || "Kzt Map",
+    tile_base_url: sheetsData.tile_base_url,
+    sheets: sheetsData.sheets || [],
+  };
+  const extras = Array.isArray(sheetsData.map_layers) ? sheetsData.map_layers : [];
+  return [primary, ...extras];
+}
+
+function resolveJurisdictionLayer(sheetsData, preferredLayerId = "") {
+  const layers = getJurisdictionLayers(sheetsData);
+  if (layers.length === 0) return null;
+  if (preferredLayerId) {
+    const found = layers.find((l) => l.id.toLowerCase() === preferredLayerId.toLowerCase());
+    if (found) return found;
+  }
+  return layers[0];
+}
+
+function matchSheetsInLayer(layer, lon, lat, easting, northing) {
+  const calibrated = (layer?.sheets || []).filter((s) => s.calibrated && s.bounds_wgs84);
+  const hits = [];
+  for (const sheet of calibrated) {
+    if (pointInRing(lon, lat, sheet.bounds_wgs84)) {
+      const { u, v } = applyAffine(sheet.utm_to_norm_affine, easting, northing);
+      const edgeMargin = neatlineEdgeMargin(u, v, sheet.neatline_norm);
+      hits.push({ sheet, u, v, edgeMargin });
+    }
+  }
+  hits.sort((a, b) => b.edgeMargin - a.edgeMargin);
+  return { hits, calibratedCount: calibrated.length };
 }
 
 // ---------------- Data Loading & Geocoding ----------------
@@ -338,7 +377,7 @@ async function geocodeAddress(query, bias) {
 
 // ---------------- URL Query-Parameter Routing ----------------
 
-function buildUrlParams({ lat, lon, q, jurisdiction, sheet }) {
+function buildUrlParams({ lat, lon, q, jurisdiction, layer, sheet }) {
   const params = new URLSearchParams();
   if (typeof lat === "number" && typeof lon === "number") {
     params.set("lat", lat.toFixed(6));
@@ -346,6 +385,7 @@ function buildUrlParams({ lat, lon, q, jurisdiction, sheet }) {
   }
   if (q) params.set("q", q);
   if (jurisdiction && jurisdiction !== "auto") params.set("jurisdiction", jurisdiction);
+  if (layer && layer !== "kzt") params.set("layer", layer);
   if (sheet) params.set("sheet", sheet);
   const qs = params.toString();
   return qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
@@ -382,6 +422,7 @@ function readUrlParams() {
     lon: validCoords ? lon : null,
     q: params.get("q") || "",
     jurisdiction: params.get("jurisdiction") || "auto",
+    layer: params.get("layer") || "",
     sheet: params.get("sheet") || "",
   };
 }
@@ -457,7 +498,7 @@ function updateSidebarMeta() {
     : "—";
   els.metaJurisdiction.textContent = state.activeJurisdiction?.name || "—";
   els.metaSheet.textContent = state.activeSheet
-    ? `${state.activeSheet.sheet_id} (source p.${state.activeSheet.source_page})`
+    ? `${state.activeLayer?.label ? `${state.activeLayer.label} — ` : ""}${state.activeSheet.sheet_id} (source p.${state.activeSheet.source_page})`
     : "—";
   els.metaUv.textContent = state.activePin
     ? `u=${state.activePin.u.toFixed(4)}, v=${state.activePin.v.toFixed(4)}`
@@ -471,6 +512,84 @@ function updateSidebarMeta() {
   els.zoomOutBtn.disabled = !hasSheet;
   els.fitBtn.disabled = !hasSheet;
   els.centerPinBtn.disabled = !state.activePin;
+}
+
+function renderLayerSwitcher() {
+  els.layerSwitcher.innerHTML = "";
+  const layers = getJurisdictionLayers(state.activeJurisdiction);
+  if (layers.length <= 1) {
+    els.layerSwitcher.hidden = true;
+    return;
+  }
+  els.layerSwitcher.hidden = false;
+  for (const layer of layers) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const isActive = state.activeLayer?.id === layer.id;
+    btn.className = `layer-tab${isActive ? " active" : ""}`;
+    btn.setAttribute("role", "tab");
+    btn.setAttribute("aria-selected", isActive ? "true" : "false");
+    btn.textContent = layer.label;
+    btn.addEventListener("click", () => switchActiveLayer(layer.id));
+    els.layerSwitcher.appendChild(btn);
+  }
+}
+
+async function switchActiveLayer(layerId) {
+  if (!state.activeJurisdiction) return;
+  const targetLayer = resolveJurisdictionLayer(state.activeJurisdiction, layerId);
+  if (!targetLayer || targetLayer.id === state.activeLayer?.id) return;
+
+  if (state.activeSite && state.activeProjected) {
+    const { hits } = matchSheetsInLayer(
+      targetLayer,
+      state.activeSite.lon,
+      state.activeSite.lat,
+      state.activeProjected.easting,
+      state.activeProjected.northing
+    );
+    if (hits.length === 0) {
+      setStatus(
+        `Coordinates (${state.activeSite.lat.toFixed(5)}, ${state.activeSite.lon.toFixed(5)}) fall outside calibrated sheets in ${targetLayer.label}.`,
+        "warn"
+      );
+      return;
+    }
+    state.matchedSheets = hits;
+    const selected = hits[0];
+    updateUrl(
+      {
+        lat: state.activeSite.lat,
+        lon: state.activeSite.lon,
+        q: state.activeSite.label,
+        jurisdiction: state.activeJurisdiction.jurisdiction_id,
+        layer: targetLayer.id,
+      },
+      false
+    );
+    setStatus(
+      `Located on ${state.activeJurisdiction.name} — ${targetLayer.label} (${selected.sheet.sheet_id}, p.${selected.sheet.source_page}).`,
+      "ok"
+    );
+    await renderTile(state.activeJurisdiction, targetLayer, selected.sheet, { u: selected.u, v: selected.v });
+    renderSheetPills();
+    return;
+  }
+
+  const firstSheet = targetLayer.sheets[0];
+  if (!firstSheet) return;
+  state.matchedSheets = [];
+  updateUrl({
+    jurisdiction: state.activeJurisdiction.jurisdiction_id,
+    layer: targetLayer.id,
+    sheet: firstSheet.sheet_id,
+  });
+  setStatus(
+    `Viewing ${state.activeJurisdiction.name} — ${targetLayer.label} (${firstSheet.sheet_id}, manual browse mode).`,
+    "idle"
+  );
+  await renderTile(state.activeJurisdiction, targetLayer, firstSheet, null);
+  renderSheetPills();
 }
 
 function renderSheetPills() {
@@ -493,11 +612,12 @@ function renderSheetPills() {
           lon: state.activeSite?.lon,
           q: state.activeSite?.label,
           jurisdiction: state.activeJurisdiction?.jurisdiction_id,
+          layer: state.activeLayer?.id,
           sheet: item.sheet.sheet_id,
         },
         true
       );
-      await renderTile(state.activeJurisdiction, item.sheet, { u: item.u, v: item.v });
+      await renderTile(state.activeJurisdiction, state.activeLayer, item.sheet, { u: item.u, v: item.v });
       renderSheetPills();
     });
     els.sheetPills.appendChild(btn);
@@ -506,8 +626,8 @@ function renderSheetPills() {
 
 // ---------------- PDF Rendering & Pan/Zoom ----------------
 
-async function fetchTileBytes(sheetsData, sheet) {
-  const url = `${sheetsData.tile_base_url}${sheet.tile_file}`;
+async function fetchTileBytes(layer, sheet) {
+  const url = `${layer.tile_base_url}${sheet.tile_file}`;
   if (state.tileBytesCache.has(url)) {
     return state.tileBytesCache.get(url);
   }
@@ -599,10 +719,10 @@ function centerOnPin(targetZoom = 2.4) {
   applyTransform();
 }
 
-async function renderTile(sheetsData, sheet, pin = null) {
+async function renderTile(sheetsData, layer, sheet, pin = null) {
   setLoading(true, `Loading ${sheet.tile_file}...`);
   try {
-    const rawBytes = await fetchTileBytes(sheetsData, sheet);
+    const rawBytes = await fetchTileBytes(layer, sheet);
     // Pass a copy because PDF.js transfers the buffer to its worker
     const pdfDoc = await pdfjsLib.getDocument({ data: rawBytes.slice() }).promise;
     const page = await pdfDoc.getPage(1);
@@ -625,6 +745,7 @@ async function renderTile(sheetsData, sheet, pin = null) {
     await page.render({ canvasContext: ctx, viewport: renderViewport }).promise;
 
     state.activeJurisdiction = sheetsData;
+    state.activeLayer = layer;
     state.activeSheet = sheet;
     state.activePin = pin;
 
@@ -633,10 +754,19 @@ async function renderTile(sheetsData, sheet, pin = null) {
     els.emptyState.hidden = true;
     els.canvasStage.hidden = false;
     els.viewerTitle.textContent = `${sheet.label} (${sheet.tile_file})`;
+    renderLayerSwitcher();
     updateSidebarMeta();
 
+    // Keep Browse Map Tiles dropdown synced to the active sheet
+    const optVal = `${layer.id}::${sheet.sheet_id}`;
+    if (els.browseJurisdiction.value === sheetsData.jurisdiction_id) {
+      if (els.browseSheet.querySelector(`option[value="${CSS.escape(optVal)}"]`)) {
+        els.browseSheet.value = optVal;
+      }
+    }
+
     if (pin) {
-      centerOnPin(2.4);
+      centerOnPin(layer.id === "exposure" ? 2.8 : 2.4);
     } else {
       fitToViewport();
     }
@@ -648,11 +778,11 @@ async function renderTile(sheetsData, sheet, pin = null) {
 // ---------------- Permit Exhibit Exports (pdf-lib PDF + PNG) ----------------
 
 async function exportPermitPdf() {
-  if (!state.activeJurisdiction || !state.activeSheet) return;
+  if (!state.activeJurisdiction || !state.activeLayer || !state.activeSheet) return;
   setLoading(true, "Generating vector permit exhibit PDF...");
   try {
     const { PDFDocument, StandardFonts, rgb } = window.PDFLib;
-    const rawBytes = await fetchTileBytes(state.activeJurisdiction, state.activeSheet);
+    const rawBytes = await fetchTileBytes(state.activeLayer, state.activeSheet);
     const pdfDoc = await PDFDocument.load(rawBytes);
     const page = pdfDoc.getPages()[0];
     const { width, height } = page.getSize();
@@ -688,8 +818,9 @@ async function exportPermitPdf() {
     const nl = state.activeSheet.neatline_norm || { u_min: 0.04, v_min: 0.06 };
     const boxX = nl.u_min * width + co.margin_pt;
     const dateStr = new Date().toISOString().slice(0, 10);
+    const layerTitle = (state.activeLayer.label || "WIND CRITERIA").toUpperCase();
     const lines = [
-      `PERMIT EXHIBIT - WIND CRITERIA (${state.activeSheet.sheet_id})`,
+      `PERMIT EXHIBIT - ${layerTitle} (${state.activeSheet.sheet_id})`,
       state.activeSite?.label ? `Site: ${state.activeSite.label}` : "Site: Manual Sheet View",
       state.activeSite
         ? `Coords: ${state.activeSite.lat.toFixed(6)}, ${state.activeSite.lon.toFixed(6)} (WGS84)`
@@ -702,7 +833,8 @@ async function exportPermitPdf() {
     ];
     const boxH = co.padding_pt * 2 + lines.length * co.line_height_pt;
     const boxW = co.max_width_pt;
-    const boxTopY = (1 - nl.v_min) * height - co.margin_pt;
+    const topExtra = state.activeLayer.id === "exposure" ? 36 : 0;
+    const boxTopY = (1 - nl.v_min) * height - co.margin_pt - topExtra;
     const boxY = boxTopY - boxH;
 
     page.drawRectangle({
@@ -730,9 +862,10 @@ async function exportPermitPdf() {
 
     const outBytes = await pdfDoc.save();
     const slug = state.activeJurisdiction.jurisdiction_id.replace(/\//g, "_");
+    const layerSlug = state.activeLayer.id || "wind";
     downloadBlob(
       new Blob([outBytes], { type: "application/pdf" }),
-      `${slug}_${state.activeSheet.sheet_id}_kzt_exhibit.pdf`
+      `${slug}_${state.activeSheet.sheet_id}_${layerSlug}_exhibit.pdf`
     );
   } finally {
     setLoading(false);
@@ -765,7 +898,8 @@ function exportZoomedPng() {
   out.toBlob((blob) => {
     if (!blob) return;
     const slug = state.activeJurisdiction.jurisdiction_id.replace(/\//g, "_");
-    downloadBlob(blob, `${slug}_${state.activeSheet.sheet_id}_kzt_snapshot.png`);
+    const layerSlug = state.activeLayer?.id || "wind";
+    downloadBlob(blob, `${slug}_${state.activeSheet.sheet_id}_${layerSlug}_snapshot.png`);
   }, "image/png");
 }
 
@@ -782,8 +916,16 @@ function downloadBlob(blob, filename) {
 
 // ---------------- Core Lookup Pipeline ----------------
 
-async function locateCoordinates({ lat, lon, label, preferredJurisdiction = "auto", preferredSheet = "" }) {
+async function locateCoordinates({
+  lat,
+  lon,
+  label,
+  preferredJurisdiction = "auto",
+  preferredLayer = "",
+  preferredSheet = "",
+}) {
   state.activeSite = { lat, lon, label: label || `${lat.toFixed(6)}, ${lon.toFixed(6)}` };
+  state.activeProjected = null;
   state.matchedSheets = [];
   els.queryInput.value = label || `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
 
@@ -798,9 +940,11 @@ async function locateCoordinates({ lat, lon, label, preferredJurisdiction = "aut
 
   if (candidates.length === 0) {
     state.activeJurisdiction = null;
+    state.activeLayer = null;
     state.activeSheet = null;
     state.activePin = null;
     state.activeCriteria = [];
+    renderLayerSwitcher();
     renderCriteriaResults();
     updateSidebarMeta();
     renderSheetPills();
@@ -812,27 +956,33 @@ async function locateCoordinates({ lat, lon, label, preferredJurisdiction = "aut
   }
 
   let matchedJurisdiction = null;
+  let matchedLayer = null;
   let matchedProjected = null;
   let matches = [];
   let anyCalibrated = false;
 
   for (const jMeta of candidates) {
     const sheetsData = await loadJurisdictionSheets(jMeta.id);
-    const calibratedSheets = sheetsData.sheets.filter((s) => s.calibrated && s.bounds_wgs84);
-    if (calibratedSheets.length > 0) anyCalibrated = true;
-
+    const targetLayer = resolveJurisdictionLayer(sheetsData, preferredLayer);
+    const primaryLayer = resolveJurisdictionLayer(sheetsData, "");
     const { easting, northing } = projectToJurisdiction(lon, lat, sheetsData);
-    const hits = [];
-    for (const sheet of calibratedSheets) {
-      if (pointInRing(lon, lat, sheet.bounds_wgs84)) {
-        const { u, v } = applyAffine(sheet.utm_to_norm_affine, easting, northing);
-        const edgeMargin = neatlineEdgeMargin(u, v, sheet.neatline_norm);
-        hits.push({ sheet, u, v, edgeMargin });
+
+    let { hits, calibratedCount } = matchSheetsInLayer(targetLayer, lon, lat, easting, northing);
+    if (calibratedCount > 0) anyCalibrated = true;
+
+    let chosenLayer = targetLayer;
+    if (hits.length === 0 && targetLayer !== primaryLayer) {
+      const fallback = matchSheetsInLayer(primaryLayer, lon, lat, easting, northing);
+      if (fallback.calibratedCount > 0) anyCalibrated = true;
+      if (fallback.hits.length > 0) {
+        hits = fallback.hits;
+        chosenLayer = primaryLayer;
       }
     }
+
     if (hits.length > 0) {
-      hits.sort((a, b) => b.edgeMargin - a.edgeMargin);
       matchedJurisdiction = sheetsData;
+      matchedLayer = chosenLayer;
       matchedProjected = { easting, northing };
       matches = hits;
       break;
@@ -841,9 +991,11 @@ async function locateCoordinates({ lat, lon, label, preferredJurisdiction = "aut
 
   if (matches.length === 0) {
     state.activeJurisdiction = await loadJurisdictionSheets(candidates[0].id);
+    state.activeLayer = resolveJurisdictionLayer(state.activeJurisdiction, preferredLayer);
     state.activeSheet = null;
     state.activePin = null;
     state.activeCriteria = [];
+    renderLayerSwitcher();
     renderCriteriaResults();
     updateSidebarMeta();
     renderSheetPills();
@@ -862,19 +1014,21 @@ async function locateCoordinates({ lat, lon, label, preferredJurisdiction = "aut
   }
 
   state.activeJurisdiction = matchedJurisdiction;
+  state.activeLayer = matchedLayer;
+  state.activeProjected = matchedProjected;
   state.matchedSheets = matches;
 
   const selected =
     matches.find((m) => m.sheet.sheet_id.toUpperCase() === preferredSheet.toUpperCase()) || matches[0];
 
   setStatus(
-    `Located on ${matchedJurisdiction.name} — Sheet ${selected.sheet.sheet_id} (p.${selected.sheet.source_page}).`,
+    `Located on ${matchedJurisdiction.name} — ${matchedLayer.label} (${selected.sheet.sheet_id}, p.${selected.sheet.source_page}).`,
     "ok"
   );
 
   const [criteria] = await Promise.all([
     resolveSiteCriteria(matchedJurisdiction, matchedProjected.easting, matchedProjected.northing),
-    renderTile(matchedJurisdiction, selected.sheet, { u: selected.u, v: selected.v }),
+    renderTile(matchedJurisdiction, matchedLayer, selected.sheet, { u: selected.u, v: selected.v }),
   ]);
   state.activeCriteria = criteria;
   renderCriteriaResults();
@@ -893,27 +1047,35 @@ async function handleUrlState() {
       lon: parsed.lon,
       label: parsed.q || `${parsed.lat.toFixed(6)}, ${parsed.lon.toFixed(6)}`,
       preferredJurisdiction: parsed.jurisdiction,
+      preferredLayer: parsed.layer,
       preferredSheet: parsed.sheet,
     });
     return;
   }
 
-  // Optional direct browse link (?jurisdiction=us/hi/honolulu&sheet=E4)
-  if (parsed.sheet) {
+  // Optional direct browse link (?jurisdiction=us/hi/honolulu&layer=exposure&sheet=EXPOSURE)
+  if (parsed.sheet || parsed.layer) {
     const jId =
       parsed.jurisdiction !== "auto"
         ? parsed.jurisdiction
         : state.indexData.jurisdictions[0]?.id;
     if (jId) {
       const sheetsData = await loadJurisdictionSheets(jId);
-      const sheet = sheetsData.sheets.find((s) => s.sheet_id.toUpperCase() === parsed.sheet.toUpperCase());
-      if (sheet) {
+      const layer = resolveJurisdictionLayer(sheetsData, parsed.layer);
+      const sheet = parsed.sheet
+        ? layer?.sheets.find((s) => s.sheet_id.toUpperCase() === parsed.sheet.toUpperCase())
+        : layer?.sheets[0];
+      if (layer && sheet) {
         state.activeSite = null;
+        state.activeProjected = null;
         state.matchedSheets = [];
         state.activeCriteria = [];
         renderCriteriaResults();
-        setStatus(`Viewing ${sheetsData.name} — Sheet ${sheet.sheet_id} (manual browse mode).`, "idle");
-        await renderTile(sheetsData, sheet, null);
+        setStatus(
+          `Viewing ${sheetsData.name} — ${layer.label} (${sheet.sheet_id}, manual browse mode).`,
+          "idle"
+        );
+        await renderTile(sheetsData, layer, sheet, null);
         renderSheetPills();
         return;
       }
@@ -922,10 +1084,14 @@ async function handleUrlState() {
 
   // Reset to landing state
   state.activeSite = null;
+  state.activeProjected = null;
   state.matchedSheets = [];
+  state.activeJurisdiction = null;
+  state.activeLayer = null;
   state.activeSheet = null;
   state.activePin = null;
   state.activeCriteria = [];
+  renderLayerSwitcher();
   renderCriteriaResults();
   els.queryInput.value = "";
   els.emptyState.hidden = false;
@@ -944,6 +1110,7 @@ async function onSearchSubmit(event) {
   if (!raw) return;
 
   const selectedJurisdiction = els.jurisdictionSelect.value;
+  const activeLayerId = state.activeLayer?.id || "";
   const coords = parseCoordinateInput(raw);
 
   try {
@@ -965,12 +1132,13 @@ async function onSearchSubmit(event) {
       label = geo.label;
     }
 
-    // Route URL to canonical ?lat=...&lon=... (with optional &q=... and &jurisdiction=...)
+    // Route URL to canonical ?lat=...&lon=... (preserving active layer if switched to e.g. exposure)
     updateUrl({
       lat,
       lon,
       q: label,
       jurisdiction: selectedJurisdiction,
+      layer: activeLayerId,
     });
 
     await locateCoordinates({
@@ -978,6 +1146,7 @@ async function onSearchSubmit(event) {
       lon,
       label,
       preferredJurisdiction: selectedJurisdiction,
+      preferredLayer: activeLayerId,
     });
   } catch (err) {
     setStatus(err.message || String(err), "error");
@@ -988,16 +1157,32 @@ async function onSearchSubmit(event) {
 
 async function populateBrowseSheets(jurisdictionId) {
   const sheetsData = await loadJurisdictionSheets(jurisdictionId);
+  const layers = getJurisdictionLayers(sheetsData);
   els.browseSheet.innerHTML = "";
   let calibratedCount = 0;
-  for (const sheet of sheetsData.sheets) {
-    if (sheet.calibrated) calibratedCount += 1;
-    const opt = document.createElement("option");
-    opt.value = sheet.sheet_id;
-    opt.textContent = `${sheet.sheet_id} (p.${sheet.source_page})${sheet.calibrated ? "" : " [uncalibrated]"}`;
-    els.browseSheet.appendChild(opt);
+  let totalCount = 0;
+
+  for (const layer of layers) {
+    const container =
+      layers.length > 1
+        ? (() => {
+            const grp = document.createElement("optgroup");
+            grp.label = layer.label;
+            els.browseSheet.appendChild(grp);
+            return grp;
+          })()
+        : els.browseSheet;
+
+    for (const sheet of layer.sheets) {
+      totalCount += 1;
+      if (sheet.calibrated) calibratedCount += 1;
+      const opt = document.createElement("option");
+      opt.value = `${layer.id}::${sheet.sheet_id}`;
+      opt.textContent = `${sheet.sheet_id} (p.${sheet.source_page})${sheet.calibrated ? "" : " [uncalibrated]"}`;
+      container.appendChild(opt);
+    }
   }
-  els.calibrationNote.textContent = `${calibratedCount} of ${sheetsData.sheets.length} sheet(s) calibrated (${sheetsData.crs}).`;
+  els.calibrationNote.textContent = `${calibratedCount} of ${totalCount} sheet(s) calibrated (${sheetsData.crs}).`;
 }
 
 function wirePanAndZoom() {
@@ -1098,18 +1283,24 @@ async function init() {
 
     els.browseOpenBtn.addEventListener("click", async () => {
       const jId = els.browseJurisdiction.value;
-      const sheetId = els.browseSheet.value;
-      if (!jId || !sheetId) return;
+      const rawVal = els.browseSheet.value;
+      if (!jId || !rawVal) return;
+      const [layerId, sheetId] = rawVal.includes("::") ? rawVal.split("::", 2) : ["kzt", rawVal];
       const sheetsData = await loadJurisdictionSheets(jId);
-      const sheet = sheetsData.sheets.find((s) => s.sheet_id === sheetId);
-      if (!sheet) return;
+      const layer = resolveJurisdictionLayer(sheetsData, layerId);
+      const sheet = layer?.sheets.find((s) => s.sheet_id === sheetId);
+      if (!layer || !sheet) return;
       state.activeSite = null;
+      state.activeProjected = null;
       state.matchedSheets = [];
       state.activeCriteria = [];
       renderCriteriaResults();
-      updateUrl({ jurisdiction: jId, sheet: sheetId });
-      setStatus(`Viewing ${sheetsData.name} — Sheet ${sheet.sheet_id} (manual browse mode).`, "idle");
-      await renderTile(sheetsData, sheet, null);
+      updateUrl({ jurisdiction: jId, layer: layer.id, sheet: sheetId });
+      setStatus(
+        `Viewing ${sheetsData.name} — ${layer.label} (${sheet.sheet_id}, manual browse mode).`,
+        "idle"
+      );
+      await renderTile(sheetsData, layer, sheet, null);
       renderSheetPills();
     });
 
