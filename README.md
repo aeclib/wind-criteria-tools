@@ -120,3 +120,6 @@ To query all resolved criteria deterministically from the CLI (matching the web 
 2. Open **Settings → Pages**.
 3. Under **Build and deployment**, select **Deploy from a branch**, branch **`main`**, folder **`/ (root)`**, and click **Save**.
 4. *(Optional)* If adding many counties later, host `tiles/` on Cloudflare R2 or GitHub Releases (with CORS enabled) and update `"tile_base_url"` in each jurisdiction's `sheets.json`.
+
+## Stay Updated
+You can get project updates on the architecture and design decisions behind this tool on [Substack](https://aeccoder.substack.com/).
