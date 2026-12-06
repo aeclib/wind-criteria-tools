@@ -208,6 +208,55 @@ input:focus, select:focus {
 .status-warn { border-color: var(--warn); background: rgba(217, 119, 6, 0.15); }
 .status-error { border-color: var(--accent); background: rgba(220, 38, 38, 0.15); }
 
+.criteria-results {
+  margin-top: 0.75rem;
+}
+
+.criteria-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.criteria-card {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 6px;
+  background: rgba(37, 99, 235, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.5);
+}
+
+.criteria-label {
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.criteria-value {
+  font-family: var(--mono);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #fff;
+  text-align: right;
+}
+
+.criteria-sub {
+  display: block;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.criteria-disclaimer {
+  margin-top: 0.4rem;
+  font-size: 0.72rem;
+}
+
 .meta-grid {
   margin: 0.75rem 0 0;
   display: flex;

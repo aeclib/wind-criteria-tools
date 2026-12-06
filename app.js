@@ -12,11 +12,13 @@ const state = {
   exhibitSpec: null,
   sheetsCache: new Map(), // jurisdiction_id -> sheets.json object
   tileBytesCache: new Map(), // tileUrl -> Uint8Array (raw single-page PDF bytes)
+  criteriaGridCache: new Map(), // gridPath -> { width, height, data: Uint8ClampedArray }
   activeSite: null, // { lat, lon, label }
   activeJurisdiction: null, // sheets.json object
   matchedSheets: [], // [{ sheet, u, v, edgeMargin }]
   activeSheet: null, // sheet object
   activePin: null, // { u, v } or null when manually browsing
+  activeCriteria: [], // [{ id, label, mode, value, display, ... }]
   view: { zoom: 1, tx: 0, ty: 0 },
   dragging: false,
   dragStart: { x: 0, y: 0, tx: 0, ty: 0 },
@@ -28,6 +30,8 @@ const els = {
   queryInput: document.getElementById("query-input"),
   searchBtn: document.getElementById("search-btn"),
   statusBanner: document.getElementById("status-banner"),
+  criteriaResults: document.getElementById("criteria-results"),
+  criteriaCards: document.getElementById("criteria-cards"),
   siteMeta: document.getElementById("site-meta"),
   metaAddress: document.getElementById("meta-address"),
   metaCoords: document.getElementById("meta-coords"),
@@ -122,6 +126,161 @@ async function loadJurisdictionSheets(jurisdictionId) {
   const data = await fetchJson(meta.sheets_path);
   state.sheetsCache.set(jurisdictionId, data);
   return data;
+}
+
+async function loadCriteriaGrid(gridMeta) {
+  if (state.criteriaGridCache.has(gridMeta.path)) {
+    return state.criteriaGridCache.get(gridMeta.path);
+  }
+  const resp = await fetch(gridMeta.path);
+  if (!resp.ok) {
+    throw new Error(`Failed to load criteria grid ${gridMeta.path} (HTTP ${resp.status})`);
+  }
+  const blob = await resp.blob();
+  let width;
+  let height;
+  let source;
+  if (typeof window.createImageBitmap === "function") {
+    source = await window.createImageBitmap(blob, { colorSpaceConversion: "none" });
+    width = source.width;
+    height = source.height;
+  } else {
+    source = await new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(img);
+      };
+      img.onerror = (err) => {
+        URL.revokeObjectURL(url);
+        reject(err);
+      };
+      img.src = url;
+    });
+    width = source.naturalWidth;
+    height = source.naturalHeight;
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(source, 0, 0);
+  if (typeof source.close === "function") source.close();
+
+  const rgba = ctx.getImageData(0, 0, width, height).data;
+  // Store 1 byte per pixel (grayscale PNG R channel) to minimize RAM
+  const data = new Uint8Array(width * height);
+  for (let i = 0; i < data.length; i += 1) {
+    data[i] = rgba[i * 4];
+  }
+  const entry = { width, height, data };
+  state.criteriaGridCache.set(gridMeta.path, entry);
+  return entry;
+}
+
+function sampleCriteriaGrid(gridMeta, grid, easting, northing) {
+  const [minE, minN, maxE, maxN] = gridMeta.bounds_projected;
+  const { width, height, data } = grid;
+  if (easting < minE || easting > maxE || northing < minN || northing > maxN) {
+    return null;
+  }
+
+  let px = ((easting - minE) / (maxE - minE)) * width - 0.5;
+  let py = ((maxN - northing) / (maxN - minN)) * height - 0.5;
+  px = Math.max(0, Math.min(width - 1, px));
+  py = Math.max(0, Math.min(height - 1, py));
+  const nodata = gridMeta.nodata ?? 0;
+
+  if (gridMeta.mode === "categorical") {
+    const ix = Math.round(px);
+    const iy = Math.round(py);
+    const code = data[iy * width + ix];
+    if (code === nodata) return null;
+    const label = gridMeta.classes?.[String(code)] ?? String(code);
+    return {
+      id: gridMeta.id,
+      label: gridMeta.label,
+      mode: "categorical",
+      code,
+      value: label,
+      subtext: "",
+      display: label,
+      pdfDisplay: label,
+    };
+  }
+
+  // Continuous bilinear interpolation ignoring nodata corners
+  const x0 = Math.floor(px);
+  const y0 = Math.floor(py);
+  const x1 = Math.min(width - 1, x0 + 1);
+  const y1 = Math.min(height - 1, y0 + 1);
+  const fx = px - x0;
+  const fy = py - y0;
+
+  const corners = [
+    [data[y0 * width + x0], (1 - fx) * (1 - fy)],
+    [data[y0 * width + x1], fx * (1 - fy)],
+    [data[y1 * width + x0], (1 - fx) * fy],
+    [data[y1 * width + x1], fx * fy],
+  ];
+  let wSum = 0;
+  let vSum = 0;
+  for (const [val, wt] of corners) {
+    if (val !== nodata && wt > 0) {
+      vSum += val * wt;
+      wSum += wt;
+    }
+  }
+  if (wSum <= 0) return null;
+
+  const scale = gridMeta.scale ?? 0.01;
+  const interp = (vSum / wSum) * scale;
+  const step = gridMeta.contour_step ?? 0.1;
+  const minV = gridMeta.min_value ?? 0;
+  const maxV = gridMeta.max_value ?? 10;
+  const rounded = Math.round(interp * 100) / 100;
+
+  const bandLo = Math.max(minV, Math.floor((rounded + 1e-9) / step) * step);
+  const bandHi = Math.min(maxV, bandLo + step);
+  let bandText;
+  let pdfBandText;
+  if (Math.abs(rounded - bandLo) < 1e-6) {
+    bandText = rounded < maxV ? `on ${bandLo.toFixed(1)} contour` : `>= ${maxV.toFixed(1)}`;
+    pdfBandText = bandText;
+  } else {
+    bandText = `${bandLo.toFixed(1)}–${bandHi.toFixed(1)}`;
+    pdfBandText = `${bandLo.toFixed(1)}-${bandHi.toFixed(1)}`;
+  }
+
+  return {
+    id: gridMeta.id,
+    label: gridMeta.label,
+    mode: "continuous",
+    value: rounded,
+    bandLow: Math.round(bandLo * 100) / 100,
+    bandHigh: Math.round(bandHi * 100) / 100,
+    subtext: bandText,
+    display: `${rounded.toFixed(2)} (${bandText})`,
+    pdfDisplay: `${rounded.toFixed(2)} (${pdfBandText})`,
+  };
+}
+
+async function resolveSiteCriteria(sheetsData, easting, northing) {
+  const grids = sheetsData?.criteria_grids;
+  if (!Array.isArray(grids) || grids.length === 0) return [];
+  const results = [];
+  for (const gridMeta of grids) {
+    try {
+      const grid = await loadCriteriaGrid(gridMeta);
+      const sampled = sampleCriteriaGrid(gridMeta, grid, easting, northing);
+      if (sampled) results.push(sampled);
+    } catch (err) {
+      console.warn(`Failed to resolve criteria grid '${gridMeta.id}':`, err);
+    }
+  }
+  return results;
 }
 
 async function geocodeAddress(query, bias) {
@@ -237,6 +396,53 @@ function setStatus(message, tone = "idle") {
 function setLoading(isLoading, text = "Loading tile PDF...") {
   els.loadingText.textContent = text;
   els.loadingOverlay.hidden = !isLoading;
+}
+
+function renderCriteriaResults() {
+  els.criteriaCards.innerHTML = "";
+  if (!state.activeCriteria || state.activeCriteria.length === 0) {
+    els.criteriaResults.hidden = true;
+    window.__windCriteriaResult = null;
+    return;
+  }
+  els.criteriaResults.hidden = false;
+  for (const item of state.activeCriteria) {
+    const card = document.createElement("div");
+    card.className = "criteria-card";
+    card.dataset.criteriaId = item.id;
+
+    const labelEl = document.createElement("span");
+    labelEl.className = "criteria-label";
+    labelEl.textContent = item.label;
+
+    const valEl = document.createElement("span");
+    valEl.className = "criteria-value";
+    valEl.textContent =
+      item.mode === "continuous" ? item.value.toFixed(2) : String(item.value);
+
+    if (item.subtext) {
+      const subEl = document.createElement("span");
+      subEl.className = "criteria-sub";
+      subEl.textContent = item.subtext;
+      valEl.appendChild(subEl);
+    }
+
+    card.appendChild(labelEl);
+    card.appendChild(valEl);
+    els.criteriaCards.appendChild(card);
+  }
+  window.__windCriteriaResult = {
+    jurisdiction_id: state.activeJurisdiction?.jurisdiction_id || null,
+    site: state.activeSite,
+    sheet_id: state.activeSheet?.sheet_id || null,
+    criteria: state.activeCriteria.map((c) => ({
+      id: c.id,
+      label: c.label,
+      mode: c.mode,
+      value: c.value,
+      display: c.display,
+    })),
+  };
 }
 
 function updateSidebarMeta() {
@@ -483,11 +689,14 @@ async function exportPermitPdf() {
     const boxX = nl.u_min * width + co.margin_pt;
     const dateStr = new Date().toISOString().slice(0, 10);
     const lines = [
-      `PERMIT EXHIBIT — Kzt MAP (${state.activeSheet.sheet_id})`,
+      `PERMIT EXHIBIT - WIND CRITERIA (${state.activeSheet.sheet_id})`,
       state.activeSite?.label ? `Site: ${state.activeSite.label}` : "Site: Manual Sheet View",
       state.activeSite
         ? `Coords: ${state.activeSite.lat.toFixed(6)}, ${state.activeSite.lon.toFixed(6)} (WGS84)`
         : "Coords: N/A",
+      ...state.activeCriteria.map(
+        (c) => `${c.id.toUpperCase()}: ${c.pdfDisplay || c.display} (verify on map)`
+      ),
       `Source: ${state.activeJurisdiction.name} (p.${state.activeSheet.source_page})`,
       `Generated: ${dateStr}`,
     ];
@@ -591,6 +800,8 @@ async function locateCoordinates({ lat, lon, label, preferredJurisdiction = "aut
     state.activeJurisdiction = null;
     state.activeSheet = null;
     state.activePin = null;
+    state.activeCriteria = [];
+    renderCriteriaResults();
     updateSidebarMeta();
     renderSheetPills();
     setStatus(
@@ -601,6 +812,7 @@ async function locateCoordinates({ lat, lon, label, preferredJurisdiction = "aut
   }
 
   let matchedJurisdiction = null;
+  let matchedProjected = null;
   let matches = [];
   let anyCalibrated = false;
 
@@ -621,6 +833,7 @@ async function locateCoordinates({ lat, lon, label, preferredJurisdiction = "aut
     if (hits.length > 0) {
       hits.sort((a, b) => b.edgeMargin - a.edgeMargin);
       matchedJurisdiction = sheetsData;
+      matchedProjected = { easting, northing };
       matches = hits;
       break;
     }
@@ -630,6 +843,8 @@ async function locateCoordinates({ lat, lon, label, preferredJurisdiction = "aut
     state.activeJurisdiction = await loadJurisdictionSheets(candidates[0].id);
     state.activeSheet = null;
     state.activePin = null;
+    state.activeCriteria = [];
+    renderCriteriaResults();
     updateSidebarMeta();
     renderSheetPills();
     if (!anyCalibrated) {
@@ -656,7 +871,13 @@ async function locateCoordinates({ lat, lon, label, preferredJurisdiction = "aut
     `Located on ${matchedJurisdiction.name} — Sheet ${selected.sheet.sheet_id} (p.${selected.sheet.source_page}).`,
     "ok"
   );
-  await renderTile(matchedJurisdiction, selected.sheet, { u: selected.u, v: selected.v });
+
+  const [criteria] = await Promise.all([
+    resolveSiteCriteria(matchedJurisdiction, matchedProjected.easting, matchedProjected.northing),
+    renderTile(matchedJurisdiction, selected.sheet, { u: selected.u, v: selected.v }),
+  ]);
+  state.activeCriteria = criteria;
+  renderCriteriaResults();
   renderSheetPills();
 }
 
@@ -689,6 +910,8 @@ async function handleUrlState() {
       if (sheet) {
         state.activeSite = null;
         state.matchedSheets = [];
+        state.activeCriteria = [];
+        renderCriteriaResults();
         setStatus(`Viewing ${sheetsData.name} — Sheet ${sheet.sheet_id} (manual browse mode).`, "idle");
         await renderTile(sheetsData, sheet, null);
         renderSheetPills();
@@ -702,6 +925,8 @@ async function handleUrlState() {
   state.matchedSheets = [];
   state.activeSheet = null;
   state.activePin = null;
+  state.activeCriteria = [];
+  renderCriteriaResults();
   els.queryInput.value = "";
   els.emptyState.hidden = false;
   els.canvasStage.hidden = true;
@@ -880,6 +1105,8 @@ async function init() {
       if (!sheet) return;
       state.activeSite = null;
       state.matchedSheets = [];
+      state.activeCriteria = [];
+      renderCriteriaResults();
       updateUrl({ jurisdiction: jId, sheet: sheetId });
       setStatus(`Viewing ${sheetsData.name} — Sheet ${sheet.sheet_id} (manual browse mode).`, "idle");
       await renderTile(sheetsData, sheet, null);
