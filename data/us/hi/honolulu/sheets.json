@@ -997,5 +997,29 @@
       "calibrated": true,
       "calibration_method": "grid_propagated"
     }
+  ],
+  "criteria_grids": [
+    {
+      "id": "kzt",
+      "label": "Topographic Factor (Kzt)",
+      "mode": "continuous",
+      "path": "data/us/hi/honolulu/kzt_grid.png",
+      "crs": "EPSG:26904",
+      "bounds_projected": [
+        573950.0,
+        2349575.0,
+        640750.0,
+        2402700.0
+      ],
+      "resolution_m": 25.0,
+      "width": 2672,
+      "height": 2125,
+      "scale": 0.01,
+      "nodata": 0,
+      "contour_step": 0.1,
+      "min_value": 0.9,
+      "max_value": 1.6,
+      "source_method": "pdf_raster_contour_laplace_v1"
+    }
   ]
 }
