@@ -1,4 +1,18 @@
 {
   "schema_version": "1.0",
-  "jurisdictions": []
+  "jurisdictions": [
+    {
+      "id": "us/hi/honolulu",
+      "country": "us",
+      "state": "hi",
+      "state_name": "Hawaii",
+      "name": "City & County of Honolulu (Oahu)",
+      "sheets_path": "data/us/hi/honolulu/sheets.json",
+      "geocoder_bias": {
+        "lat": 21.4389,
+        "lon": -158.0001
+      },
+      "bbox_wgs84": null
+    }
+  ]
 }
