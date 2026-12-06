@@ -1,5 +1,7 @@
 # wind-criteria-tools
 
+**Live app:** https://aeclib.github.io/wind-criteria-tools/
+
 Zero-backend static web application and offline PDF processing pipeline for locating official county wind criteria map sheets ($K_{zt}$ topographic factor and Exposure Category), resolving deterministic site criteria values, plotting a precision site crosshair, and exporting an annotated **single-page permit-submittal PDF exhibit**.
 
 Data is partitioned by country, state, and jurisdiction (`data/us/<state>/<jurisdiction>/`) with per-jurisdiction CRS metadata so adding new states (such as Seattle / King County, WA) requires zero web-app code changes.
@@ -115,6 +117,8 @@ To query all resolved criteria deterministically from the CLI (matching the web 
 ---
 
 ## Deploying to GitHub Pages
+
+Published at **https://aeclib.github.io/wind-criteria-tools/** (with `.nojekyll` at the repository root so GitHub Pages serves static assets directly):
 
 1. Push the repository to GitHub (`main` branch).
 2. Open **Settings → Pages**.
