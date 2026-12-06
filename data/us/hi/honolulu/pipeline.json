@@ -1,0 +1,50 @@
+{
+  "jurisdiction": "us/hi/honolulu",
+  "resolution_m": 25.0,
+  "criteria": [
+    {
+      "id": "kzt",
+      "label": "Topographic Factor (Kzt)",
+      "extractor": "tiled_contours",
+      "preset": "honolulu-kzt",
+      "resolution_m": 25.0,
+      "sor_iters": 300,
+      "out": "data/us/hi/honolulu/kzt_grid.png"
+    },
+    {
+      "id": "exposure",
+      "label": "Exposure Category (< 130 ft)",
+      "extractor": "geopdf_boundaries",
+      "pdf": "hawaii/oahu/exposure.pdf",
+      "resolution_m": 25.0,
+      "out": "data/us/hi/honolulu/exposure_grid.png",
+      "nodata": 0,
+      "boundary_layers": {
+        "bc": "Exposure B/C Boundary",
+        "cd": "Exposure C/D Boundary"
+      },
+      "min_interior_water_px": 1000,
+      "boundary_line_width_px": 2,
+      "classes": [
+        { "code": 1, "name": "Exposure B" },
+        { "code": 2, "name": "Exposure C (Coastal)" },
+        { "code": 3, "name": "Exposure C (Inland)" },
+        { "code": 4, "name": "Exposure D" }
+      ],
+      "label_pairing": {
+        "base_tokens": ["B", "C", "D"],
+        "qualified_base_tokens": ["C"],
+        "qualifier_tokens": ["Coastal", "Inland"],
+        "max_pair_dist_pt": 35.0
+      },
+      "publish_map": {
+        "id": "exposure",
+        "label": "Exposure Map",
+        "tile_base_url": "data/us/hi/honolulu/maps/",
+        "tile_file": "exposure.pdf",
+        "sheet_id": "EXPOSURE",
+        "sheet_label": "Oahu Exposure Category Zones (< 130 ft)"
+      }
+    }
+  ]
+}

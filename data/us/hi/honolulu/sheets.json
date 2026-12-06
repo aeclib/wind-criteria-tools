@@ -1020,6 +1020,88 @@
       "min_value": 0.9,
       "max_value": 1.6,
       "source_method": "pdf_raster_contour_laplace_v1"
+    },
+    {
+      "id": "exposure",
+      "label": "Exposure Category (< 130 ft)",
+      "mode": "categorical",
+      "path": "data/us/hi/honolulu/exposure_grid.png",
+      "crs": "EPSG:26904",
+      "bounds_projected": [
+        573950.0,
+        2349575.0,
+        640750.0,
+        2402700.0
+      ],
+      "resolution_m": 25.0,
+      "width": 2672,
+      "height": 2125,
+      "nodata": 0,
+      "classes": {
+        "1": "Exposure B",
+        "2": "Exposure C (Coastal)",
+        "3": "Exposure C (Inland)",
+        "4": "Exposure D"
+      },
+      "source_method": "geopdf_vector_boundaries_v1"
+    }
+  ],
+  "map_layers": [
+    {
+      "id": "exposure",
+      "label": "Exposure Map",
+      "tile_base_url": "data/us/hi/honolulu/maps/",
+      "sheets": [
+        {
+          "sheet_id": "EXPOSURE",
+          "source_page": 1,
+          "label": "Oahu Exposure Category Zones (< 130 ft)",
+          "tile_file": "exposure.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.05051,
+            "u_max": 0.95581,
+            "v_min": 0.03431,
+            "v_max": 0.89216
+          },
+          "bounds_wgs84": [
+            [
+              -158.319969,
+              21.249825
+            ],
+            [
+              -157.618526,
+              21.249741
+            ],
+            [
+              -157.617271,
+              21.730809
+            ],
+            [
+              -158.321024,
+              21.730985
+            ],
+            [
+              -158.319969,
+              21.249825
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 1.2437107302457653e-05,
+            "b": 7.956324890700297e-08,
+            "c": 1.0298833304443713e-07,
+            "d": -1.6107179120881762e-05,
+            "tx": -7.232555231428638,
+            "ty": 38.68445020850711
+          },
+          "rms_error_m": 3.84,
+          "calibrated": true,
+          "calibration_method": "geopdf_vp_measure"
+        }
+      ]
     }
   ]
 }
