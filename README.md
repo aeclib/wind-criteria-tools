@@ -1,6 +1,6 @@
-# kzt-finder
+# wind-criteria-tools
 
-Zero-backend static web application and offline PDF processing pipeline for locating official county Wind Topographic Factor ($K_{zt}$) contour map sheets, plotting a precision site crosshair, and exporting an annotated **single-page permit-submittal PDF exhibit**.
+Zero-backend static web application and offline PDF processing pipeline for locating official county wind criteria map sheets ($K_{zt}$ topographic factor and Exposure Category), resolving deterministic site criteria values, plotting a precision site crosshair, and exporting an annotated **single-page permit-submittal PDF exhibit**.
 
 Data is partitioned by country, state, and jurisdiction (`data/us/<state>/<jurisdiction>/`) with per-jurisdiction CRS metadata so adding new states (such as Seattle / King County, WA) requires zero web-app code changes.
 
@@ -20,7 +20,7 @@ Data is partitioned by country, state, and jurisdiction (`data/us/<state>/<juris
 Because the app fetches local JSON and tile PDFs via `fetch()`, serve the repository over HTTP (no build step required):
 
 ```bash
-cd kzt-finder
+cd wind-criteria-tools
 python3 -m http.server 8000
 ```
 
@@ -61,6 +61,38 @@ The 20 Oahu tiles (`A2.pdf`–`E5.pdf`) are already split and registered under `
      --lat 21.3069 --lon -157.8583 \
      --out-png /tmp/verify_honolulu.png
    ```
+
+---
+
+## Building Criteria Lookup Grids (`Kzt` & `Exposure`)
+
+Each jurisdiction can declare all of its offline criteria extractors in `data/<jurisdiction>/pipeline.json` (see [data/us/hi/honolulu/pipeline.json](data/us/hi/honolulu/pipeline.json)). Run the unified `build` command to regenerate both continuous contour grids (`kzt`) and GeoPDF vector-boundary zone grids (`exposure`) and update `sheets.json` idempotently:
+
+```bash
+# Rebuild all criteria grids for Honolulu (Kzt + Exposure)
+.venv/bin/python scripts/extract_criteria_grid.py build \
+  --jurisdiction us/hi/honolulu
+
+# Rebuild only one criterion (e.g., exposure or kzt)
+.venv/bin/python scripts/extract_criteria_grid.py build \
+  --jurisdiction us/hi/honolulu --only exposure
+
+# Specify an alternate source PDF root and emit QA verification overlays
+.venv/bin/python scripts/extract_criteria_grid.py build \
+  --jurisdiction us/hi/honolulu \
+  --pdf-root ../pdf-resources \
+  --qa-dir /tmp/honolulu-qa
+```
+
+By default, external source PDFs referenced in `pipeline.json` (such as `hawaii/oahu/exposure.pdf`) are resolved against `--pdf-root`, `$WIND_PDF_ROOT`, or `../pdf-resources`.
+
+To query all resolved criteria deterministically from the CLI (matching the web app bit-for-bit):
+
+```bash
+.venv/bin/python scripts/extract_criteria_grid.py query \
+  --jurisdiction us/hi/honolulu \
+  --lat 21.3185 --lon -157.8551
+```
 
 ---
 
