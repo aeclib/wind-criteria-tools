@@ -1,0 +1,21 @@
+# Raw monolithic county PDFs (keep outside git; commit only split tile PDFs if desired)
+data/**/source_pdfs/
+*.raw.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# AI / Editor config
+.gemini/
+.claude/
+.cursor/
+.vscode/
+.idea/
+
+# OS
+.DS_Store
