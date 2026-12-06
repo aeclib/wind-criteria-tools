@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kzt Finder — Wind Topographic Factor Map Locator</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/proj4@2.11.0/dist/proj4.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-badge">K<sub>zt</sub></div>
+      <div>
+        <h1>K<sub>zt</sub> Map Locator</h1>
+        <p class="subtitle">Official county Wind Topographic Factor sheet locator &amp; permit exhibit generator</p>
+      </div>
+    </div>
+
+    <form id="search-form" class="search-bar" autocomplete="off">
+      <select id="jurisdiction-select" aria-label="Jurisdiction filter">
+        <option value="auto">Auto (All Jurisdictions)</option>
+      </select>
+      <input
+        id="query-input"
+        type="text"
+        placeholder="Enter address (e.g., 1234 Nuuanu Ave, Honolulu, HI) or lat, lon (21.3185, -157.8551)"
+        aria-label="Address or latitude and longitude"
+        required
+      />
+      <button type="submit" id="search-btn" class="btn btn-primary">Locate</button>
+    </form>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar">
+      <section class="panel" id="status-panel">
+        <h2>Site Lookup</h2>
+        <div id="status-banner" class="status-banner status-idle">
+          Enter a street address or paste <code>lat, lon</code> coordinates — or open a direct link with
+          <code>?lat=...&amp;lon=...</code>.
+        </div>
+
+        <dl class="meta-grid" id="site-meta" hidden>
+          <div>
+            <dt>Resolved Address</dt>
+            <dd id="meta-address">—</dd>
+          </div>
+          <div>
+            <dt>Coordinates (WGS84)</dt>
+            <dd id="meta-coords" class="mono">—</dd>
+          </div>
+          <div>
+            <dt>Jurisdiction</dt>
+            <dd id="meta-jurisdiction">—</dd>
+          </div>
+          <div>
+            <dt>Active Sheet</dt>
+            <dd id="meta-sheet" class="mono">—</dd>
+          </div>
+          <div>
+            <dt>Normalized Position</dt>
+            <dd id="meta-uv" class="mono">—</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="panel" id="matches-panel" hidden>
+        <h2>Matching Sheets</h2>
+        <p class="hint">Multiple sheets cover this location. Toggle to compare adjacent tiles:</p>
+        <div id="sheet-pills" class="sheet-pills"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Permit Submittal Export</h2>
+        <div class="export-actions">
+          <button type="button" id="download-pdf-btn" class="btn btn-accent" disabled>
+            Download Permit Exhibit (PDF)
+          </button>
+          <button type="button" id="download-png-btn" class="btn btn-secondary" disabled>
+            Download Zoomed Snapshot (PNG)
+          </button>
+          <button type="button" id="copy-link-btn" class="btn btn-ghost" disabled>
+            Copy Shareable Link
+          </button>
+        </div>
+        <p class="hint" id="export-hint">
+          Exports a single-page vector PDF with site crosshair and coordinate stamp ready for permit submittal.
+        </p>
+      </section>
+
+      <section class="panel">
+        <h2>Browse Map Tiles</h2>
+        <label class="field-label" for="browse-jurisdiction">Jurisdiction</label>
+        <select id="browse-jurisdiction"></select>
+        <label class="field-label" for="browse-sheet">Sheet Tile</label>
+        <div class="browse-row">
+          <select id="browse-sheet"></select>
+          <button type="button" id="browse-open-btn" class="btn btn-secondary">Open</button>
+        </div>
+        <p class="hint" id="calibration-note"></p>
+      </section>
+    </aside>
+
+    <section class="viewer-shell">
+      <div class="viewer-toolbar">
+        <div class="toolbar-left">
+          <span id="viewer-title" class="viewer-title">No sheet loaded</span>
+        </div>
+        <div class="toolbar-controls">
+          <button type="button" id="zoom-out-btn" class="btn btn-icon" title="Zoom out" disabled>−</button>
+          <span id="zoom-readout" class="zoom-readout">100%</span>
+          <button type="button" id="zoom-in-btn" class="btn btn-icon" title="Zoom in" disabled>+</button>
+          <button type="button" id="fit-btn" class="btn btn-ghost btn-sm" disabled>Fit</button>
+          <button type="button" id="center-pin-btn" class="btn btn-ghost btn-sm" disabled>Center Pin</button>
+        </div>
+      </div>
+
+      <div id="viewer-viewport" class="viewer-viewport">
+        <div id="empty-state" class="empty-state">
+          <div class="empty-icon">⊕</div>
+          <p>Search an address, paste <code>lat, lon</code>, or open a map tile from the sidebar.</p>
+        </div>
+
+        <div id="loading-overlay" class="loading-overlay" hidden>
+          <div class="spinner"></div>
+          <span id="loading-text">Loading tile PDF...</span>
+        </div>
+
+        <div id="canvas-stage" class="canvas-stage" hidden>
+          <canvas id="pdf-canvas"></canvas>
+          <canvas id="overlay-canvas"></canvas>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

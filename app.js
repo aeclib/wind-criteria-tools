@@ -1,0 +1,909 @@
+import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.min.mjs";
+
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.worker.min.mjs";
+
+const BASE_PDF_SCALE = 2.25;
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 6.0;
+
+const state = {
+  indexData: null,
+  exhibitSpec: null,
+  sheetsCache: new Map(), // jurisdiction_id -> sheets.json object
+  tileBytesCache: new Map(), // tileUrl -> Uint8Array (raw single-page PDF bytes)
+  activeSite: null, // { lat, lon, label }
+  activeJurisdiction: null, // sheets.json object
+  matchedSheets: [], // [{ sheet, u, v, edgeMargin }]
+  activeSheet: null, // sheet object
+  activePin: null, // { u, v } or null when manually browsing
+  view: { zoom: 1, tx: 0, ty: 0 },
+  dragging: false,
+  dragStart: { x: 0, y: 0, tx: 0, ty: 0 },
+};
+
+const els = {
+  searchForm: document.getElementById("search-form"),
+  jurisdictionSelect: document.getElementById("jurisdiction-select"),
+  queryInput: document.getElementById("query-input"),
+  searchBtn: document.getElementById("search-btn"),
+  statusBanner: document.getElementById("status-banner"),
+  siteMeta: document.getElementById("site-meta"),
+  metaAddress: document.getElementById("meta-address"),
+  metaCoords: document.getElementById("meta-coords"),
+  metaJurisdiction: document.getElementById("meta-jurisdiction"),
+  metaSheet: document.getElementById("meta-sheet"),
+  metaUv: document.getElementById("meta-uv"),
+  matchesPanel: document.getElementById("matches-panel"),
+  sheetPills: document.getElementById("sheet-pills"),
+  downloadPdfBtn: document.getElementById("download-pdf-btn"),
+  downloadPngBtn: document.getElementById("download-png-btn"),
+  copyLinkBtn: document.getElementById("copy-link-btn"),
+  browseJurisdiction: document.getElementById("browse-jurisdiction"),
+  browseSheet: document.getElementById("browse-sheet"),
+  browseOpenBtn: document.getElementById("browse-open-btn"),
+  calibrationNote: document.getElementById("calibration-note"),
+  viewerTitle: document.getElementById("viewer-title"),
+  viewerViewport: document.getElementById("viewer-viewport"),
+  emptyState: document.getElementById("empty-state"),
+  loadingOverlay: document.getElementById("loading-overlay"),
+  loadingText: document.getElementById("loading-text"),
+  canvasStage: document.getElementById("canvas-stage"),
+  pdfCanvas: document.getElementById("pdf-canvas"),
+  overlayCanvas: document.getElementById("overlay-canvas"),
+  zoomInBtn: document.getElementById("zoom-in-btn"),
+  zoomOutBtn: document.getElementById("zoom-out-btn"),
+  zoomReadout: document.getElementById("zoom-readout"),
+  fitBtn: document.getElementById("fit-btn"),
+  centerPinBtn: document.getElementById("center-pin-btn"),
+};
+
+// ---------------- Geometry & Projection Helpers ----------------
+
+function parseCoordinateInput(raw) {
+  const match = raw
+    .trim()
+    .match(/^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (!match) return null;
+  const lat = Number.parseFloat(match[1]);
+  const lon = Number.parseFloat(match[2]);
+  if (Number.isNaN(lat) || Number.isNaN(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return { lat, lon };
+}
+
+function pointInRing(lon, lat, ring) {
+  let inside = false;
+  for (let i = 0; i < ring.length - 1; i += 1) {
+    const [x1, y1] = ring[i];
+    const [x2, y2] = ring[i + 1];
+    if ((y1 > lat) !== (y2 > lat)) {
+      const xIntersect = ((x2 - x1) * (lat - y1)) / (y2 - y1) + x1;
+      if (lon < xIntersect) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function projectToJurisdiction(lon, lat, sheetsData) {
+  const code = sheetsData.crs;
+  if (!window.proj4.defs(code)) {
+    window.proj4.defs(code, sheetsData.crs_proj4);
+  }
+  const [easting, northing] = window.proj4("EPSG:4326", code, [lon, lat]);
+  return { easting, northing };
+}
+
+function applyAffine(affine, easting, northing) {
+  return {
+    u: affine.a * easting + affine.b * northing + affine.tx,
+    v: affine.c * easting + affine.d * northing + affine.ty,
+  };
+}
+
+function neatlineEdgeMargin(u, v, nl) {
+  return Math.min(u - nl.u_min, nl.u_max - u, v - nl.v_min, nl.v_max - v);
+}
+
+// ---------------- Data Loading & Geocoding ----------------
+
+async function fetchJson(url) {
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`Failed to load ${url} (HTTP ${resp.status})`);
+  return resp.json();
+}
+
+async function loadJurisdictionSheets(jurisdictionId) {
+  if (state.sheetsCache.has(jurisdictionId)) {
+    return state.sheetsCache.get(jurisdictionId);
+  }
+  const meta = state.indexData.jurisdictions.find((j) => j.id === jurisdictionId);
+  if (!meta) throw new Error(`Unknown jurisdiction '${jurisdictionId}'.`);
+  const data = await fetchJson(meta.sheets_path);
+  state.sheetsCache.set(jurisdictionId, data);
+  return data;
+}
+
+async function geocodeAddress(query, bias) {
+  // Primary: Photon geocoder
+  try {
+    const params = new URLSearchParams({ q: query, limit: "3" });
+    if (bias && typeof bias.lat === "number" && typeof bias.lon === "number") {
+      params.set("lat", String(bias.lat));
+      params.set("lon", String(bias.lon));
+    }
+    const resp = await fetch(`https://photon.komoot.io/api/?${params.toString()}`);
+    if (resp.ok) {
+      const json = await resp.json();
+      if (json.features && json.features.length > 0) {
+        const feat = json.features[0];
+        const [lon, lat] = feat.geometry.coordinates;
+        const props = feat.properties || {};
+        const labelParts = [
+          props.housenumber && props.street
+            ? `${props.housenumber} ${props.street}`
+            : props.street || props.name,
+          props.city || props.county,
+          props.state,
+          props.postcode,
+        ].filter(Boolean);
+        return { lat, lon, label: labelParts.join(", ") || query };
+      }
+    }
+  } catch (err) {
+    console.warn("Photon geocoder failed, falling back to Nominatim:", err);
+  }
+
+  // Fallback: OpenStreetMap Nominatim
+  const nomParams = new URLSearchParams({
+    format: "json",
+    limit: "3",
+    q: query,
+  });
+  const nomResp = await fetch(`https://nominatim.openstreetmap.org/search?${nomParams.toString()}`, {
+    headers: { Accept: "application/json" },
+  });
+  if (!nomResp.ok) {
+    throw new Error(`Geocoder error (HTTP ${nomResp.status}). Try pasting 'lat, lon' directly.`);
+  }
+  const results = await nomResp.json();
+  if (!results || results.length === 0) {
+    throw new Error(`Address '${query}' could not be geocoded. Try adding city/state or pasting 'lat, lon'.`);
+  }
+  return {
+    lat: Number.parseFloat(results[0].lat),
+    lon: Number.parseFloat(results[0].lon),
+    label: results[0].display_name || query,
+  };
+}
+
+// ---------------- URL Query-Parameter Routing ----------------
+
+function buildUrlParams({ lat, lon, q, jurisdiction, sheet }) {
+  const params = new URLSearchParams();
+  if (typeof lat === "number" && typeof lon === "number") {
+    params.set("lat", lat.toFixed(6));
+    params.set("lon", lon.toFixed(6));
+  }
+  if (q) params.set("q", q);
+  if (jurisdiction && jurisdiction !== "auto") params.set("jurisdiction", jurisdiction);
+  if (sheet) params.set("sheet", sheet);
+  const qs = params.toString();
+  return qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+}
+
+function updateUrl(paramsObj, replace = false) {
+  const nextUrl = buildUrlParams(paramsObj);
+  if (replace) {
+    window.history.replaceState(paramsObj, "", nextUrl);
+  } else {
+    window.history.pushState(paramsObj, "", nextUrl);
+  }
+}
+
+function readUrlParams() {
+  const params = new URLSearchParams(window.location.search);
+  const latRaw = params.get("lat");
+  const lonRaw = params.get("lon");
+  const lat = latRaw !== null ? Number.parseFloat(latRaw) : null;
+  const lon = lonRaw !== null ? Number.parseFloat(lonRaw) : null;
+  const validCoords =
+    lat !== null &&
+    lon !== null &&
+    !Number.isNaN(lat) &&
+    !Number.isNaN(lon) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lon >= -180 &&
+    lon <= 180;
+
+  return {
+    hasCoords: validCoords,
+    lat: validCoords ? lat : null,
+    lon: validCoords ? lon : null,
+    q: params.get("q") || "",
+    jurisdiction: params.get("jurisdiction") || "auto",
+    sheet: params.get("sheet") || "",
+  };
+}
+
+// ---------------- Status & UI Helpers ----------------
+
+function setStatus(message, tone = "idle") {
+  els.statusBanner.textContent = message;
+  els.statusBanner.className = `status-banner status-${tone}`;
+}
+
+function setLoading(isLoading, text = "Loading tile PDF...") {
+  els.loadingText.textContent = text;
+  els.loadingOverlay.hidden = !isLoading;
+}
+
+function updateSidebarMeta() {
+  if (!state.activeSite && !state.activeSheet) {
+    els.siteMeta.hidden = true;
+    return;
+  }
+  els.siteMeta.hidden = false;
+  els.metaAddress.textContent = state.activeSite?.label || "Manual sheet browse";
+  els.metaCoords.textContent = state.activeSite
+    ? `${state.activeSite.lat.toFixed(6)}, ${state.activeSite.lon.toFixed(6)}`
+    : "—";
+  els.metaJurisdiction.textContent = state.activeJurisdiction?.name || "—";
+  els.metaSheet.textContent = state.activeSheet
+    ? `${state.activeSheet.sheet_id} (source p.${state.activeSheet.source_page})`
+    : "—";
+  els.metaUv.textContent = state.activePin
+    ? `u=${state.activePin.u.toFixed(4)}, v=${state.activePin.v.toFixed(4)}`
+    : "No pin (uncalibrated or browse mode)";
+
+  const hasSheet = Boolean(state.activeSheet);
+  els.downloadPdfBtn.disabled = !hasSheet;
+  els.downloadPngBtn.disabled = !hasSheet;
+  els.copyLinkBtn.disabled = !state.activeSite && !hasSheet;
+  els.zoomInBtn.disabled = !hasSheet;
+  els.zoomOutBtn.disabled = !hasSheet;
+  els.fitBtn.disabled = !hasSheet;
+  els.centerPinBtn.disabled = !state.activePin;
+}
+
+function renderSheetPills() {
+  if (state.matchedSheets.length <= 1) {
+    els.matchesPanel.hidden = true;
+    els.sheetPills.innerHTML = "";
+    return;
+  }
+  els.matchesPanel.hidden = false;
+  els.sheetPills.innerHTML = "";
+  for (const item of state.matchedSheets) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `sheet-pill${state.activeSheet?.sheet_id === item.sheet.sheet_id ? " active" : ""}`;
+    btn.textContent = `${item.sheet.sheet_id} (p.${item.sheet.source_page})`;
+    btn.addEventListener("click", async () => {
+      updateUrl(
+        {
+          lat: state.activeSite?.lat,
+          lon: state.activeSite?.lon,
+          q: state.activeSite?.label,
+          jurisdiction: state.activeJurisdiction?.jurisdiction_id,
+          sheet: item.sheet.sheet_id,
+        },
+        true
+      );
+      await renderTile(state.activeJurisdiction, item.sheet, { u: item.u, v: item.v });
+      renderSheetPills();
+    });
+    els.sheetPills.appendChild(btn);
+  }
+}
+
+// ---------------- PDF Rendering & Pan/Zoom ----------------
+
+async function fetchTileBytes(sheetsData, sheet) {
+  const url = `${sheetsData.tile_base_url}${sheet.tile_file}`;
+  if (state.tileBytesCache.has(url)) {
+    return state.tileBytesCache.get(url);
+  }
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`Failed to fetch tile PDF ${url} (HTTP ${resp.status})`);
+  const buf = new Uint8Array(await resp.arrayBuffer());
+  state.tileBytesCache.set(url, buf);
+  return buf;
+}
+
+function drawOverlayCrosshair(pin) {
+  const canvas = els.overlayCanvas;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!pin) return;
+
+  const spec = state.exhibitSpec?.crosshair || {
+    color_hex: "#DC2626",
+    outer_ring_radius_pt: 14,
+    inner_dot_radius_pt: 2.5,
+    arm_length_pt: 22,
+    stroke_width_pt: 1.75,
+    halo_extra_width_pt: 1.5,
+  };
+
+  const cx = pin.u * canvas.width;
+  const cy = pin.v * canvas.height;
+  const scale = BASE_PDF_SCALE * (window.devicePixelRatio || 1);
+  const ringR = spec.outer_ring_radius_pt * scale;
+  const dotR = spec.inner_dot_radius_pt * scale;
+  const arm = spec.arm_length_pt * scale;
+  const strokeW = spec.stroke_width_pt * scale;
+  const haloW = (spec.stroke_width_pt + spec.halo_extra_width_pt) * scale;
+
+  const drawShape = (color, width) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+    ctx.moveTo(cx - arm, cy);
+    ctx.lineTo(cx + arm, cy);
+    ctx.moveTo(cx, cy - arm);
+    ctx.lineTo(cx, cy + arm);
+    ctx.stroke();
+  };
+
+  drawShape("#FFFFFF", haloW);
+  drawShape(spec.color_hex, strokeW);
+
+  ctx.fillStyle = spec.color_hex;
+  ctx.beginPath();
+  ctx.arc(cx, cy, dotR, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function applyTransform() {
+  const { zoom, tx, ty } = state.view;
+  els.canvasStage.style.transform = `translate(${tx}px, ${ty}px) scale(${zoom})`;
+  els.zoomReadout.textContent = `${Math.round(zoom * 100)}%`;
+}
+
+function fitToViewport() {
+  const vp = els.viewerViewport.getBoundingClientRect();
+  const w = els.pdfCanvas.clientWidth;
+  const h = els.pdfCanvas.clientHeight;
+  if (!w || !h) return;
+  const pad = 24;
+  const zoom = Math.min((vp.width - pad * 2) / w, (vp.height - pad * 2) / h, 1.5);
+  state.view.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
+  state.view.tx = (vp.width - w * state.view.zoom) / 2;
+  state.view.ty = (vp.height - h * state.view.zoom) / 2;
+  applyTransform();
+}
+
+function centerOnPin(targetZoom = 2.4) {
+  if (!state.activePin) {
+    fitToViewport();
+    return;
+  }
+  const vp = els.viewerViewport.getBoundingClientRect();
+  const w = els.pdfCanvas.clientWidth;
+  const h = els.pdfCanvas.clientHeight;
+  const pinX = state.activePin.u * w;
+  const pinY = state.activePin.v * h;
+  const z = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, targetZoom));
+  state.view.zoom = z;
+  state.view.tx = vp.width / 2 - pinX * z;
+  state.view.ty = vp.height / 2 - pinY * z;
+  applyTransform();
+}
+
+async function renderTile(sheetsData, sheet, pin = null) {
+  setLoading(true, `Loading ${sheet.tile_file}...`);
+  try {
+    const rawBytes = await fetchTileBytes(sheetsData, sheet);
+    // Pass a copy because PDF.js transfers the buffer to its worker
+    const pdfDoc = await pdfjsLib.getDocument({ data: rawBytes.slice() }).promise;
+    const page = await pdfDoc.getPage(1);
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cssViewport = page.getViewport({ scale: BASE_PDF_SCALE });
+    const renderViewport = page.getViewport({ scale: BASE_PDF_SCALE * dpr });
+
+    els.pdfCanvas.width = Math.floor(renderViewport.width);
+    els.pdfCanvas.height = Math.floor(renderViewport.height);
+    els.pdfCanvas.style.width = `${Math.floor(cssViewport.width)}px`;
+    els.pdfCanvas.style.height = `${Math.floor(cssViewport.height)}px`;
+
+    els.overlayCanvas.width = els.pdfCanvas.width;
+    els.overlayCanvas.height = els.pdfCanvas.height;
+    els.overlayCanvas.style.width = els.pdfCanvas.style.width;
+    els.overlayCanvas.style.height = els.pdfCanvas.style.height;
+
+    const ctx = els.pdfCanvas.getContext("2d");
+    await page.render({ canvasContext: ctx, viewport: renderViewport }).promise;
+
+    state.activeJurisdiction = sheetsData;
+    state.activeSheet = sheet;
+    state.activePin = pin;
+
+    drawOverlayCrosshair(pin);
+
+    els.emptyState.hidden = true;
+    els.canvasStage.hidden = false;
+    els.viewerTitle.textContent = `${sheet.label} (${sheet.tile_file})`;
+    updateSidebarMeta();
+
+    if (pin) {
+      centerOnPin(2.4);
+    } else {
+      fitToViewport();
+    }
+  } finally {
+    setLoading(false);
+  }
+}
+
+// ---------------- Permit Exhibit Exports (pdf-lib PDF + PNG) ----------------
+
+async function exportPermitPdf() {
+  if (!state.activeJurisdiction || !state.activeSheet) return;
+  setLoading(true, "Generating vector permit exhibit PDF...");
+  try {
+    const { PDFDocument, StandardFonts, rgb } = window.PDFLib;
+    const rawBytes = await fetchTileBytes(state.activeJurisdiction, state.activeSheet);
+    const pdfDoc = await PDFDocument.load(rawBytes);
+    const page = pdfDoc.getPages()[0];
+    const { width, height } = page.getSize();
+
+    const spec = state.exhibitSpec;
+    const ch = spec.crosshair;
+    const pinColor = rgb(...ch.color_rgb);
+    const haloColor = rgb(...ch.halo_color_rgb);
+
+    // Draw crosshair at (u * width, (1 - v) * height) — PDF uses bottom-left origin
+    if (state.activePin) {
+      const px = state.activePin.u * width;
+      const py = (1 - state.activePin.v) * height;
+      const haloWidth = ch.stroke_width_pt + ch.halo_extra_width_pt;
+
+      // White halo for legibility over dark contour/hillshade lines
+      page.drawCircle({ x: px, y: py, size: ch.outer_ring_radius_pt, borderColor: haloColor, borderWidth: haloWidth });
+      page.drawLine({ start: { x: px - ch.arm_length_pt, y: py }, end: { x: px + ch.arm_length_pt, y: py }, color: haloColor, thickness: haloWidth });
+      page.drawLine({ start: { x: px, y: py - ch.arm_length_pt }, end: { x: px, y: py + ch.arm_length_pt }, color: haloColor, thickness: haloWidth });
+
+      // Red crosshair + center dot
+      page.drawCircle({ x: px, y: py, size: ch.outer_ring_radius_pt, borderColor: pinColor, borderWidth: ch.stroke_width_pt });
+      page.drawLine({ start: { x: px - ch.arm_length_pt, y: py }, end: { x: px + ch.arm_length_pt, y: py }, color: pinColor, thickness: ch.stroke_width_pt });
+      page.drawLine({ start: { x: px, y: py - ch.arm_length_pt }, end: { x: px, y: py + ch.arm_length_pt }, color: pinColor, thickness: ch.stroke_width_pt });
+      page.drawCircle({ x: px, y: py, size: ch.inner_dot_radius_pt, color: pinColor });
+    }
+
+    // Draw permit submittal callout box inside top-left of map neatline
+    const co = spec.callout;
+    const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+    const fontReg = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+    const nl = state.activeSheet.neatline_norm || { u_min: 0.04, v_min: 0.06 };
+    const boxX = nl.u_min * width + co.margin_pt;
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const lines = [
+      `PERMIT EXHIBIT — Kzt MAP (${state.activeSheet.sheet_id})`,
+      state.activeSite?.label ? `Site: ${state.activeSite.label}` : "Site: Manual Sheet View",
+      state.activeSite
+        ? `Coords: ${state.activeSite.lat.toFixed(6)}, ${state.activeSite.lon.toFixed(6)} (WGS84)`
+        : "Coords: N/A",
+      `Source: ${state.activeJurisdiction.name} (p.${state.activeSheet.source_page})`,
+      `Generated: ${dateStr}`,
+    ];
+    const boxH = co.padding_pt * 2 + lines.length * co.line_height_pt;
+    const boxW = co.max_width_pt;
+    const boxTopY = (1 - nl.v_min) * height - co.margin_pt;
+    const boxY = boxTopY - boxH;
+
+    page.drawRectangle({
+      x: boxX,
+      y: boxY,
+      width: boxW,
+      height: boxH,
+      color: rgb(...co.background_rgb),
+      opacity: co.background_opacity,
+      borderColor: rgb(...co.border_rgb),
+      borderWidth: co.border_width_pt,
+    });
+
+    lines.forEach((line, idx) => {
+      const isTitle = idx === 0;
+      const truncated = line.length > 52 ? `${line.slice(0, 49)}...` : line;
+      page.drawText(truncated, {
+        x: boxX + co.padding_pt,
+        y: boxTopY - co.padding_pt - (idx + 1) * co.line_height_pt + 2,
+        size: isTitle ? co.title_font_size_pt : co.body_font_size_pt,
+        font: isTitle ? fontBold : fontReg,
+        color: isTitle ? pinColor : rgb(0.08, 0.1, 0.14),
+      });
+    });
+
+    const outBytes = await pdfDoc.save();
+    const slug = state.activeJurisdiction.jurisdiction_id.replace(/\//g, "_");
+    downloadBlob(
+      new Blob([outBytes], { type: "application/pdf" }),
+      `${slug}_${state.activeSheet.sheet_id}_kzt_exhibit.pdf`
+    );
+  } finally {
+    setLoading(false);
+  }
+}
+
+function exportZoomedPng() {
+  if (!state.activeSheet) return;
+  const vp = els.viewerViewport.getBoundingClientRect();
+  const out = document.createElement("canvas");
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  out.width = Math.floor(vp.width * dpr);
+  out.height = Math.floor(vp.height * dpr);
+
+  const ctx = out.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, out.width, out.height);
+
+  const cssW = els.pdfCanvas.clientWidth;
+  const cssH = els.pdfCanvas.clientHeight;
+  const { zoom, tx, ty } = state.view;
+  const drawX = tx * dpr;
+  const drawY = ty * dpr;
+  const drawW = cssW * zoom * dpr;
+  const drawH = cssH * zoom * dpr;
+
+  ctx.drawImage(els.pdfCanvas, drawX, drawY, drawW, drawH);
+  ctx.drawImage(els.overlayCanvas, drawX, drawY, drawW, drawH);
+
+  out.toBlob((blob) => {
+    if (!blob) return;
+    const slug = state.activeJurisdiction.jurisdiction_id.replace(/\//g, "_");
+    downloadBlob(blob, `${slug}_${state.activeSheet.sheet_id}_kzt_snapshot.png`);
+  }, "image/png");
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ---------------- Core Lookup Pipeline ----------------
+
+async function locateCoordinates({ lat, lon, label, preferredJurisdiction = "auto", preferredSheet = "" }) {
+  state.activeSite = { lat, lon, label: label || `${lat.toFixed(6)}, ${lon.toFixed(6)}` };
+  state.matchedSheets = [];
+  els.queryInput.value = label || `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+
+  const candidates = state.indexData.jurisdictions.filter((j) => {
+    if (preferredJurisdiction && preferredJurisdiction !== "auto") {
+      return j.id === preferredJurisdiction;
+    }
+    if (!j.bbox_wgs84) return true; // Check uncalibrated/unbounded jurisdictions too
+    const [minLon, minLat, maxLon, maxLat] = j.bbox_wgs84;
+    return lon >= minLon && lon <= maxLon && lat >= minLat && lat <= maxLat;
+  });
+
+  if (candidates.length === 0) {
+    state.activeJurisdiction = null;
+    state.activeSheet = null;
+    state.activePin = null;
+    updateSidebarMeta();
+    renderSheetPills();
+    setStatus(
+      `Coordinates (${lat.toFixed(5)}, ${lon.toFixed(5)}) fall outside all currently calibrated jurisdictions.`,
+      "warn"
+    );
+    return;
+  }
+
+  let matchedJurisdiction = null;
+  let matches = [];
+  let anyCalibrated = false;
+
+  for (const jMeta of candidates) {
+    const sheetsData = await loadJurisdictionSheets(jMeta.id);
+    const calibratedSheets = sheetsData.sheets.filter((s) => s.calibrated && s.bounds_wgs84);
+    if (calibratedSheets.length > 0) anyCalibrated = true;
+
+    const { easting, northing } = projectToJurisdiction(lon, lat, sheetsData);
+    const hits = [];
+    for (const sheet of calibratedSheets) {
+      if (pointInRing(lon, lat, sheet.bounds_wgs84)) {
+        const { u, v } = applyAffine(sheet.utm_to_norm_affine, easting, northing);
+        const edgeMargin = neatlineEdgeMargin(u, v, sheet.neatline_norm);
+        hits.push({ sheet, u, v, edgeMargin });
+      }
+    }
+    if (hits.length > 0) {
+      hits.sort((a, b) => b.edgeMargin - a.edgeMargin);
+      matchedJurisdiction = sheetsData;
+      matches = hits;
+      break;
+    }
+  }
+
+  if (matches.length === 0) {
+    state.activeJurisdiction = await loadJurisdictionSheets(candidates[0].id);
+    state.activeSheet = null;
+    state.activePin = null;
+    updateSidebarMeta();
+    renderSheetPills();
+    if (!anyCalibrated) {
+      setStatus(
+        `Resolved (${lat.toFixed(5)}, ${lon.toFixed(5)}), but sheets for ${state.activeJurisdiction.name} are not calibrated yet. Run scripts/calibrate_sheets.py or browse a tile below.`,
+        "warn"
+      );
+    } else {
+      setStatus(
+        `Coordinates (${lat.toFixed(5)}, ${lon.toFixed(5)}) did not fall inside any calibrated sheet neatline.`,
+        "warn"
+      );
+    }
+    return;
+  }
+
+  state.activeJurisdiction = matchedJurisdiction;
+  state.matchedSheets = matches;
+
+  const selected =
+    matches.find((m) => m.sheet.sheet_id.toUpperCase() === preferredSheet.toUpperCase()) || matches[0];
+
+  setStatus(
+    `Located on ${matchedJurisdiction.name} — Sheet ${selected.sheet.sheet_id} (p.${selected.sheet.source_page}).`,
+    "ok"
+  );
+  await renderTile(matchedJurisdiction, selected.sheet, { u: selected.u, v: selected.v });
+  renderSheetPills();
+}
+
+async function handleUrlState() {
+  const parsed = readUrlParams();
+  if (parsed.jurisdiction && els.jurisdictionSelect.querySelector(`option[value="${parsed.jurisdiction}"]`)) {
+    els.jurisdictionSelect.value = parsed.jurisdiction;
+  }
+
+  if (parsed.hasCoords) {
+    await locateCoordinates({
+      lat: parsed.lat,
+      lon: parsed.lon,
+      label: parsed.q || `${parsed.lat.toFixed(6)}, ${parsed.lon.toFixed(6)}`,
+      preferredJurisdiction: parsed.jurisdiction,
+      preferredSheet: parsed.sheet,
+    });
+    return;
+  }
+
+  // Optional direct browse link (?jurisdiction=us/hi/honolulu&sheet=E4)
+  if (parsed.sheet) {
+    const jId =
+      parsed.jurisdiction !== "auto"
+        ? parsed.jurisdiction
+        : state.indexData.jurisdictions[0]?.id;
+    if (jId) {
+      const sheetsData = await loadJurisdictionSheets(jId);
+      const sheet = sheetsData.sheets.find((s) => s.sheet_id.toUpperCase() === parsed.sheet.toUpperCase());
+      if (sheet) {
+        state.activeSite = null;
+        state.matchedSheets = [];
+        setStatus(`Viewing ${sheetsData.name} — Sheet ${sheet.sheet_id} (manual browse mode).`, "idle");
+        await renderTile(sheetsData, sheet, null);
+        renderSheetPills();
+        return;
+      }
+    }
+  }
+
+  // Reset to landing state
+  state.activeSite = null;
+  state.matchedSheets = [];
+  state.activeSheet = null;
+  state.activePin = null;
+  els.queryInput.value = "";
+  els.emptyState.hidden = false;
+  els.canvasStage.hidden = true;
+  els.viewerTitle.textContent = "No sheet loaded";
+  updateSidebarMeta();
+  renderSheetPills();
+  setStatus("Enter a street address or paste lat, lon coordinates — or open a link with ?lat=...&lon=...", "idle");
+}
+
+// ---------------- Event Wiring ----------------
+
+async function onSearchSubmit(event) {
+  event.preventDefault();
+  const raw = els.queryInput.value.trim();
+  if (!raw) return;
+
+  const selectedJurisdiction = els.jurisdictionSelect.value;
+  const coords = parseCoordinateInput(raw);
+
+  try {
+    els.searchBtn.disabled = true;
+    let lat;
+    let lon;
+    let label = "";
+
+    if (coords) {
+      lat = coords.lat;
+      lon = coords.lon;
+    } else {
+      setStatus(`Geocoding "${raw}"...`, "idle");
+      const jMeta = state.indexData.jurisdictions.find((j) => j.id === selectedJurisdiction);
+      const fallbackBias = state.indexData.jurisdictions[0]?.geocoder_bias || null;
+      const geo = await geocodeAddress(raw, jMeta?.geocoder_bias || fallbackBias);
+      lat = geo.lat;
+      lon = geo.lon;
+      label = geo.label;
+    }
+
+    // Route URL to canonical ?lat=...&lon=... (with optional &q=... and &jurisdiction=...)
+    updateUrl({
+      lat,
+      lon,
+      q: label,
+      jurisdiction: selectedJurisdiction,
+    });
+
+    await locateCoordinates({
+      lat,
+      lon,
+      label,
+      preferredJurisdiction: selectedJurisdiction,
+    });
+  } catch (err) {
+    setStatus(err.message || String(err), "error");
+  } finally {
+    els.searchBtn.disabled = false;
+  }
+}
+
+async function populateBrowseSheets(jurisdictionId) {
+  const sheetsData = await loadJurisdictionSheets(jurisdictionId);
+  els.browseSheet.innerHTML = "";
+  let calibratedCount = 0;
+  for (const sheet of sheetsData.sheets) {
+    if (sheet.calibrated) calibratedCount += 1;
+    const opt = document.createElement("option");
+    opt.value = sheet.sheet_id;
+    opt.textContent = `${sheet.sheet_id} (p.${sheet.source_page})${sheet.calibrated ? "" : " [uncalibrated]"}`;
+    els.browseSheet.appendChild(opt);
+  }
+  els.calibrationNote.textContent = `${calibratedCount} of ${sheetsData.sheets.length} sheet(s) calibrated (${sheetsData.crs}).`;
+}
+
+function wirePanAndZoom() {
+  els.viewerViewport.addEventListener(
+    "wheel",
+    (e) => {
+      if (els.canvasStage.hidden) return;
+      e.preventDefault();
+      const vp = els.viewerViewport.getBoundingClientRect();
+      const mouseX = e.clientX - vp.left;
+      const mouseY = e.clientY - vp.top;
+      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, state.view.zoom * factor));
+      const ratio = nextZoom / state.view.zoom;
+
+      state.view.tx = mouseX - (mouseX - state.view.tx) * ratio;
+      state.view.ty = mouseY - (mouseY - state.view.ty) * ratio;
+      state.view.zoom = nextZoom;
+      applyTransform();
+    },
+    { passive: false }
+  );
+
+  els.viewerViewport.addEventListener("pointerdown", (e) => {
+    if (els.canvasStage.hidden || e.button !== 0) return;
+    state.dragging = true;
+    state.dragStart = { x: e.clientX, y: e.clientY, tx: state.view.tx, ty: state.view.ty };
+    els.viewerViewport.classList.add("dragging");
+    els.viewerViewport.setPointerCapture(e.pointerId);
+  });
+
+  els.viewerViewport.addEventListener("pointermove", (e) => {
+    if (!state.dragging) return;
+    state.view.tx = state.dragStart.tx + (e.clientX - state.dragStart.x);
+    state.view.ty = state.dragStart.ty + (e.clientY - state.dragStart.y);
+    applyTransform();
+  });
+
+  const endDrag = () => {
+    state.dragging = false;
+    els.viewerViewport.classList.remove("dragging");
+  };
+  els.viewerViewport.addEventListener("pointerup", endDrag);
+  els.viewerViewport.addEventListener("pointercancel", endDrag);
+
+  els.zoomInBtn.addEventListener("click", () => {
+    const vp = els.viewerViewport.getBoundingClientRect();
+    const nextZoom = Math.min(MAX_ZOOM, state.view.zoom * 1.25);
+    const ratio = nextZoom / state.view.zoom;
+    state.view.tx = vp.width / 2 - (vp.width / 2 - state.view.tx) * ratio;
+    state.view.ty = vp.height / 2 - (vp.height / 2 - state.view.ty) * ratio;
+    state.view.zoom = nextZoom;
+    applyTransform();
+  });
+
+  els.zoomOutBtn.addEventListener("click", () => {
+    const vp = els.viewerViewport.getBoundingClientRect();
+    const nextZoom = Math.max(MIN_ZOOM, state.view.zoom / 1.25);
+    const ratio = nextZoom / state.view.zoom;
+    state.view.tx = vp.width / 2 - (vp.width / 2 - state.view.tx) * ratio;
+    state.view.ty = vp.height / 2 - (vp.height / 2 - state.view.ty) * ratio;
+    state.view.zoom = nextZoom;
+    applyTransform();
+  });
+
+  els.fitBtn.addEventListener("click", fitToViewport);
+  els.centerPinBtn.addEventListener("click", () => centerOnPin(2.4));
+}
+
+// ---------------- Bootstrap ----------------
+
+async function init() {
+  try {
+    const [indexData, exhibitSpec] = await Promise.all([
+      fetchJson("data/index.json"),
+      fetchJson("data/exhibit_spec.json"),
+    ]);
+    state.indexData = indexData;
+    state.exhibitSpec = exhibitSpec;
+
+    for (const j of indexData.jurisdictions) {
+      const opt1 = document.createElement("option");
+      opt1.value = j.id;
+      opt1.textContent = `${j.state_name} — ${j.name}`;
+      els.jurisdictionSelect.appendChild(opt1);
+
+      const opt2 = opt1.cloneNode(true);
+      els.browseJurisdiction.appendChild(opt2);
+    }
+
+    if (indexData.jurisdictions.length > 0) {
+      await populateBrowseSheets(indexData.jurisdictions[0].id);
+    }
+
+    els.browseJurisdiction.addEventListener("change", () =>
+      populateBrowseSheets(els.browseJurisdiction.value)
+    );
+
+    els.browseOpenBtn.addEventListener("click", async () => {
+      const jId = els.browseJurisdiction.value;
+      const sheetId = els.browseSheet.value;
+      if (!jId || !sheetId) return;
+      const sheetsData = await loadJurisdictionSheets(jId);
+      const sheet = sheetsData.sheets.find((s) => s.sheet_id === sheetId);
+      if (!sheet) return;
+      state.activeSite = null;
+      state.matchedSheets = [];
+      updateUrl({ jurisdiction: jId, sheet: sheetId });
+      setStatus(`Viewing ${sheetsData.name} — Sheet ${sheet.sheet_id} (manual browse mode).`, "idle");
+      await renderTile(sheetsData, sheet, null);
+      renderSheetPills();
+    });
+
+    els.searchForm.addEventListener("submit", onSearchSubmit);
+    els.downloadPdfBtn.addEventListener("click", exportPermitPdf);
+    els.downloadPngBtn.addEventListener("click", exportZoomedPng);
+    els.copyLinkBtn.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(window.location.href);
+      const orig = els.copyLinkBtn.textContent;
+      els.copyLinkBtn.textContent = "Copied!";
+      setTimeout(() => {
+        els.copyLinkBtn.textContent = orig;
+      }, 1500);
+    });
+
+    wirePanAndZoom();
+    window.addEventListener("popstate", handleUrlState);
+    await handleUrlState();
+  } catch (err) {
+    setStatus(`Initialization failed: ${err.message}`, "error");
+  }
+}
+
+init();
