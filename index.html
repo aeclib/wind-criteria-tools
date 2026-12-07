@@ -24,8 +24,8 @@
       <input
         id="query-input"
         type="text"
-        placeholder="Enter address (e.g., 1234 Nuuanu Ave, Honolulu, HI) or lat, lon (21.3185, -157.8551)"
-        aria-label="Address or latitude and longitude"
+        placeholder="Paste lat, lon (21.3185, -157.8551 — most accurate) or enter a street address"
+        aria-label="Latitude and longitude or street address"
         required
       />
       <button type="submit" id="search-btn" class="btn btn-primary">Locate</button>
@@ -51,7 +51,7 @@
       <section class="panel" id="status-panel">
         <h2>Site Lookup</h2>
         <div id="status-banner" class="status-banner status-idle">
-          Enter a street address or paste <code>lat, lon</code> coordinates — or open a direct link with
+          Paste <code>lat, lon</code> coordinates or enter a street address — or open a direct link with
           <code>?lat=...&amp;lon=...</code>.
         </div>
 
@@ -84,6 +84,10 @@
             <dd id="meta-uv" class="mono">—</dd>
           </div>
         </dl>
+
+        <p class="hint">
+          <strong>Tip:</strong> Paste <code>lat, lon</code> coordinates (e.g., from Google Maps) for best accuracy — address lookup uses free OpenStreetMap geocoding and may miss or approximate some street addresses.
+        </p>
       </section>
 
       <section class="panel" id="matches-panel" hidden>

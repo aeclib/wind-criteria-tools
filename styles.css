@@ -225,12 +225,11 @@ input:focus, select:focus {
   background: var(--bg);
 }
 
-.status-ok { border-color: var(--success); background: rgba(22, 163, 74, 0.14); }
 .status-warn { border-color: var(--warn); background: rgba(217, 119, 6, 0.15); }
 .status-error { border-color: var(--accent); background: rgba(220, 38, 38, 0.15); }
 
 .criteria-results {
-  margin-top: 0.75rem;
+  margin-top: 0;
 }
 
 .criteria-cards {

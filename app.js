@@ -430,6 +430,12 @@ function readUrlParams() {
 // ---------------- Status & UI Helpers ----------------
 
 function setStatus(message, tone = "idle") {
+  if (!message) {
+    els.statusBanner.textContent = "";
+    els.statusBanner.hidden = true;
+    return;
+  }
+  els.statusBanner.hidden = false;
   els.statusBanner.textContent = message;
   els.statusBanner.className = `status-banner status-${tone}`;
 }
@@ -567,10 +573,7 @@ async function switchActiveLayer(layerId) {
       },
       false
     );
-    setStatus(
-      `Located on ${state.activeJurisdiction.name} — ${targetLayer.label} (${selected.sheet.sheet_id}, p.${selected.sheet.source_page}).`,
-      "ok"
-    );
+    setStatus("");
     await renderTile(state.activeJurisdiction, targetLayer, selected.sheet, { u: selected.u, v: selected.v });
     renderSheetPills();
     return;
@@ -1021,10 +1024,7 @@ async function locateCoordinates({
   const selected =
     matches.find((m) => m.sheet.sheet_id.toUpperCase() === preferredSheet.toUpperCase()) || matches[0];
 
-  setStatus(
-    `Located on ${matchedJurisdiction.name} — ${matchedLayer.label} (${selected.sheet.sheet_id}, p.${selected.sheet.source_page}).`,
-    "ok"
-  );
+  setStatus("");
 
   const [criteria] = await Promise.all([
     resolveSiteCriteria(matchedJurisdiction, matchedProjected.easting, matchedProjected.northing),
@@ -1099,7 +1099,7 @@ async function handleUrlState() {
   els.viewerTitle.textContent = "No sheet loaded";
   updateSidebarMeta();
   renderSheetPills();
-  setStatus("Enter a street address or paste lat, lon coordinates — or open a link with ?lat=...&lon=...", "idle");
+  setStatus("Paste lat, lon coordinates or enter a street address — or open a link with ?lat=...&lon=...", "idle");
 }
 
 // ---------------- Event Wiring ----------------
