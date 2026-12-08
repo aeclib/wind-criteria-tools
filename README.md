@@ -2,7 +2,9 @@
 
 **Live app:** https://aeclib.github.io/wind-criteria-tools/
 
-Static web application for looking up official county wind design criteria ($K_{zt}$ topographic factor, Exposure Category, and Basic Wind Speed), verifying site locations directly on official county map sheets, and exporting annotated **single-page permit-submittal PDF exhibits**.
+Static web application for looking up official county wind design criteria ($K_{zt}$ topographic factor, Exposure Category, and Basic Wind Speed), verifying site locations directly on official county map sheets, and exporting annotated **single-page permit-submittal PDF exhibits**. You can also export the maps as an image file or even just share the URL for your results.
+
+The tool is free and open-sourced and does not require any costs to run. If you have any questions or issues, please submit them through Github issue tracker. Code contributions are also welcomed.
 
 ---
 
@@ -23,10 +25,9 @@ Static web application for looking up official county wind design criteria ($K_{
 
 ## Features
 
-- **URL Query-Parameter Routing:** Accepts `?lat=<lat>&lon=<lon>` (plus optional `&q=`, `&jurisdiction=`, `&layer=`, `&sheet=`). Every lookup updates the browser URL for bookmarking and sharing.
-- **On-Demand Single-Tile Loading:** Multi-page county PDFs are pre-split losslessly into individual single-page vector tile PDFs, so the browser only downloads the tile covering the target site.
 - **Permit-Submittal PDF & PNG Export:** Uses `PDF.js` for interactive pan/zoom preview and `pdf-lib` to burn a vector crosshair and site/criteria callout stamp directly onto the official PDF sheet for download.
-- **Reusable Data Contract:** `data/index.json`, `sheets.json`, and `data/exhibit_spec.json` are plain JSON alongside lossless PNG lookup grids so external tools can reuse the exact same calibrations.
+- **On-Demand Single-Tile Loading:** Multi-page county PDFs are pre-split losslessly into individual single-page vector tile PDFs, so the browser only downloads the tile covering the target site.
+- **URL Query-Parameter Routing:** Accepts `?lat=<lat>&lon=<lon>` (plus optional `&q=`, `&jurisdiction=`, `&layer=`, `&sheet=`). Every lookup updates the browser URL for bookmarking and sharing.
 
 ---
 
