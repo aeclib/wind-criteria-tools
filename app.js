@@ -861,13 +861,26 @@ async function renderTile(sheetsData, layer, sheet, pin = null) {
 
 // ---------------- Permit Exhibit Exports (pdf-lib PDF + PNG) ----------------
 
+function sanitizePdfText(text) {
+  return String(text ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\u02BB\u02BC\u2018\u2019\u2032]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, "-")
+    .replace(/[^\x20-\x7E]/g, "");
+}
+
 async function exportPermitPdf() {
   if (!state.activeJurisdiction || !state.activeLayer || !state.activeSheet) return;
   setLoading(true, "Generating vector permit exhibit PDF...");
   try {
+    if (!window.PDFLib) {
+      throw new Error("PDF export library (pdf-lib) failed to load.");
+    }
     const { PDFDocument, StandardFonts, rgb } = window.PDFLib;
     const rawBytes = await fetchTileBytes(state.activeLayer, state.activeSheet);
-    const pdfDoc = await PDFDocument.load(rawBytes);
+    const pdfDoc = await PDFDocument.load(rawBytes, { ignoreEncryption: true });
     const page = pdfDoc.getPages()[0];
     const { width, height } = page.getSize();
 
@@ -915,7 +928,7 @@ async function exportPermitPdf() {
       }),
       `Source: ${state.activeJurisdiction.name} (p.${state.activeSheet.source_page})`,
       `Generated: ${dateStr}`,
-    ];
+    ].map(sanitizePdfText);
     const boxH = co.padding_pt * 2 + lines.length * co.line_height_pt;
     const boxW = co.max_width_pt;
     const topExtra = state.activeLayer.id === "exposure" ? 36 : 0;
@@ -952,6 +965,9 @@ async function exportPermitPdf() {
       new Blob([outBytes], { type: "application/pdf" }),
       `${slug}_${state.activeSheet.sheet_id}_${layerSlug}_exhibit.pdf`
     );
+  } catch (err) {
+    console.error("Permit PDF export failed:", err);
+    setStatus(`Permit PDF export failed: ${err?.message || err}`, "error");
   } finally {
     setLoading(false);
   }
