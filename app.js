@@ -6,10 +6,13 @@ pdfjsLib.GlobalWorkerOptions.workerSrc =
 const BASE_PDF_SCALE = 2.25;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 8.0;
+const SHOW_PDF_CALLOUT = false; // Toggle to re-enable permit callout box on exported PDFs
 
 const state = {
   indexData: null,
   exhibitSpec: null,
+  sampleLocations: [],
+  lastRandomKey: "",
   sheetsCache: new Map(), // jurisdiction_id -> sheets.json object
   tileBytesCache: new Map(), // tileUrl -> Uint8Array (raw single-page PDF bytes)
   criteriaGridCache: new Map(), // gridPath -> { width, height, data: Uint8ClampedArray }
@@ -38,6 +41,7 @@ const els = {
   jurisdictionSelect: document.getElementById("jurisdiction-select"),
   queryInput: document.getElementById("query-input"),
   searchBtn: document.getElementById("search-btn"),
+  randomBtn: document.getElementById("random-btn"),
   statusBanner: document.getElementById("status-banner"),
   criteriaResults: document.getElementById("criteria-results"),
   criteriaCards: document.getElementById("criteria-cards"),
@@ -904,6 +908,8 @@ function stampExhibitPage(page, { fontBold, fontReg, rgb, jurisdiction, layer, s
     page.drawCircle({ x: px, y: py, size: ch.inner_dot_radius_pt, color: pinColor });
   }
 
+  if (!SHOW_PDF_CALLOUT) return;
+
   // Draw permit submittal callout box inside top-left of map neatline
   const co = spec.callout;
   const nl = sheet.neatline_norm || { u_min: 0.04, v_min: 0.06 };
@@ -1364,6 +1370,51 @@ async function onSearchSubmit(event) {
   }
 }
 
+async function onViewRandom() {
+  if (!state.sampleLocations.length) return;
+  const selectedJurisdiction = els.jurisdictionSelect.value;
+  let pool =
+    selectedJurisdiction && selectedJurisdiction !== "auto"
+      ? state.sampleLocations.filter((loc) => loc.jurisdiction === selectedJurisdiction)
+      : state.sampleLocations;
+  if (pool.length === 0) pool = state.sampleLocations;
+
+  const filtered =
+    pool.length > 1
+      ? pool.filter((loc) => `${loc.lat},${loc.lon}` !== state.lastRandomKey)
+      : pool;
+  const pick = filtered[Math.floor(Math.random() * filtered.length)];
+  state.lastRandomKey = `${pick.lat},${pick.lon}`;
+
+  const activeLayerId = state.activeLayer?.id || state.browseLayerId || "";
+  els.queryInput.value = `${pick.lat.toFixed(6)}, ${pick.lon.toFixed(6)}`;
+
+  try {
+    els.searchBtn.disabled = true;
+    els.randomBtn.disabled = true;
+    updateUrl({
+      lat: pick.lat,
+      lon: pick.lon,
+      jurisdiction: selectedJurisdiction,
+      layer: activeLayerId,
+    });
+    await locateCoordinates({
+      lat: pick.lat,
+      lon: pick.lon,
+      label: pick.name || "",
+      isAddress: false,
+      preserveInput: true,
+      preferredJurisdiction: selectedJurisdiction,
+      preferredLayer: activeLayerId,
+    });
+  } catch (err) {
+    setStatus(err.message || String(err), "error");
+  } finally {
+    els.searchBtn.disabled = false;
+    els.randomBtn.disabled = state.sampleLocations.length === 0;
+  }
+}
+
 async function openBrowseSheet(jurisdictionId, layerId, sheetId) {
   const sheetsData = await loadJurisdictionSheets(jurisdictionId);
   const layer = resolveJurisdictionLayer(sheetsData, layerId);
@@ -1493,12 +1544,15 @@ function wirePanAndZoom() {
 
 async function init() {
   try {
-    const [indexData, exhibitSpec] = await Promise.all([
+    const [indexData, exhibitSpec, samplesData] = await Promise.all([
       fetchJson("data/index.json"),
       fetchJson("data/exhibit_spec.json"),
+      fetchJson("data/sample_locations.json").catch(() => ({ locations: [] })),
     ]);
     state.indexData = indexData;
     state.exhibitSpec = exhibitSpec;
+    state.sampleLocations = Array.isArray(samplesData?.locations) ? samplesData.locations : [];
+    els.randomBtn.disabled = state.sampleLocations.length === 0;
 
     for (const j of indexData.jurisdictions) {
       const opt1 = document.createElement("option");
@@ -1559,6 +1613,7 @@ async function init() {
     });
 
     els.searchForm.addEventListener("submit", onSearchSubmit);
+    els.randomBtn.addEventListener("click", onViewRandom);
     els.downloadPdfBtn.addEventListener("click", () => {
       setExportMenuOpen(false);
       exportPermitPdf();

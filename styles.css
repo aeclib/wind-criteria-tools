@@ -409,9 +409,17 @@ input:focus, select:focus {
 }
 
 .sidebar-search-form input,
-.sidebar-search-form select,
-.sidebar-search-form button {
+.sidebar-search-form select {
   width: 100%;
+}
+
+.search-actions {
+  display: flex;
+  gap: 0.45rem;
+}
+
+.search-actions button {
+  flex: 1;
 }
 
 .field-label {

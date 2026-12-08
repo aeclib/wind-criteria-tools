@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0",
+  "locations": [
+    { "jurisdiction": "us/hi/honolulu", "name": "Nuuanu / Downtown Honolulu", "lat": 21.318500, "lon": -157.855100 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Ala Moana / Kakaako", "lat": 21.292500, "lon": -157.848500 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Waikiki Beach", "lat": 21.276800, "lon": -157.826600 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Diamond Head / Kahala", "lat": 21.269500, "lon": -157.789500 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Hawaii Kai", "lat": 21.287500, "lon": -157.706000 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Manoa Valley", "lat": 21.312000, "lon": -157.808500 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Pali Lookout / Koolau Ridge", "lat": 21.366700, "lon": -157.793100 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Kailua Town", "lat": 21.396000, "lon": -157.741000 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Kaneohe Bay / Mokapu", "lat": 21.449000, "lon": -157.775000 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Waimanalo", "lat": 21.345500, "lon": -157.717500 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Honolulu Airport (HNL)", "lat": 21.311000, "lon": -157.925000 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Pearl City / Aiea", "lat": 21.397000, "lon": -157.973000 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Ewa Beach", "lat": 21.315600, "lon": -158.007200 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Kapolei / Makakilo", "lat": 21.335500, "lon": -158.081000 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Mililani Town", "lat": 21.451000, "lon": -158.002000 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Kunia Agricultural Plain", "lat": 21.410000, "lon": -158.055000 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Wahiawa / Schofield", "lat": 21.501500, "lon": -158.024500 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Haleiwa / North Shore", "lat": 21.592800, "lon": -158.103400 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Kahuku", "lat": 21.679500, "lon": -157.950500 },
+    { "jurisdiction": "us/hi/honolulu", "name": "Waianae Coast", "lat": 21.444500, "lon": -158.187500 }
+  ]
+}
