@@ -66,18 +66,18 @@ The 20 Oahu tiles (`A2.pdf`–`E5.pdf`) are already split and registered under `
 
 ---
 
-## Building Criteria Lookup Grids (`Kzt` & `Exposure`)
+## Building Criteria Lookup Grids (`Kzt`, `Exposure`, & `Wind Speed`)
 
-Each jurisdiction can declare all of its offline criteria extractors in `data/<jurisdiction>/pipeline.json` (see [data/us/hi/honolulu/pipeline.json](data/us/hi/honolulu/pipeline.json)). Run the unified `build` command to regenerate both continuous contour grids (`kzt`) and GeoPDF vector-boundary zone grids (`exposure`) and update `sheets.json` idempotently:
+Each jurisdiction can declare all of its offline criteria extractors in `data/<jurisdiction>/pipeline.json` (see [data/us/hi/honolulu/pipeline.json](data/us/hi/honolulu/pipeline.json)). Run the unified `build` command to regenerate continuous raster contour grids (`kzt`), GeoPDF vector-boundary zone grids (`exposure`), and graticule-calibrated vector contour grids (`wind_speed_risk_ii`) and update `sheets.json` idempotently:
 
 ```bash
-# Rebuild all criteria grids for Honolulu (Kzt + Exposure)
+# Rebuild all criteria grids and map layers for Honolulu (Kzt + Exposure + Wind Speed Risk II)
 .venv/bin/python scripts/extract_criteria_grid.py build \
   --jurisdiction us/hi/honolulu
 
-# Rebuild only one criterion (e.g., exposure or kzt)
+# Rebuild only one criterion (e.g., exposure, kzt, or wind_speed_risk_ii)
 .venv/bin/python scripts/extract_criteria_grid.py build \
-  --jurisdiction us/hi/honolulu --only exposure
+  --jurisdiction us/hi/honolulu --only wind_speed_risk_ii
 
 # Specify an alternate source PDF root and emit QA verification overlays
 .venv/bin/python scripts/extract_criteria_grid.py build \
