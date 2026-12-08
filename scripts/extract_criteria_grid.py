@@ -684,6 +684,9 @@ def render_contour_qa_images(
         1.5: (155, 40, 230),
         1.6: (15, 15, 15),
     }
+    if "styles" in spec:
+        for st in spec["styles"]:
+            palette[float(st["value"])] = tuple(int(c) for c in st["rgb"])
     for k_val, mask in sorted(class_masks.items()):
         color = palette.get(k_val, (255, 0, 255))
         vis[mask] = color
@@ -1573,6 +1576,510 @@ def cmd_extract_geopdf_boundaries(args: argparse.Namespace) -> None:
     )
 
 
+# ---------------- Subcommand: extract-graticule-contours (Tiled Vector Contour PDFs) ----------------
+
+
+DMS_TICK_RE = re.compile(r"^(\d+)°(\d+)'([NSEW])$")
+
+
+def _parse_dms_token(token: str) -> Optional[Tuple[str, float]]:
+    m = DMS_TICK_RE.match(token.strip())
+    if not m:
+        return None
+    val = int(m.group(1)) + int(m.group(2)) / 60.0
+    if m.group(3) in ("S", "W"):
+        val = -val
+    axis = "lat" if m.group(3) in ("N", "S") else "lon"
+    return axis, val
+
+
+def _clip_segment_to_rect(
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    rx0: float,
+    ry0: float,
+    rx1: float,
+    ry1: float,
+) -> Optional[Tuple[float, float, float, float]]:
+    """Liang-Barsky line segment clipping to [rx0, rx1] x [ry0, ry1]."""
+    dx = x1 - x0
+    dy = y1 - y0
+    t0, t1 = 0.0, 1.0
+    for p, q in (
+        (-dx, x0 - rx0),
+        (dx, rx1 - x0),
+        (-dy, y0 - ry0),
+        (dy, ry1 - y0),
+    ):
+        if abs(p) < 1e-12:
+            if q < 0:
+                return None
+        else:
+            r = q / p
+            if p < 0:
+                if r > t1:
+                    return None
+                if r > t0:
+                    t0 = r
+            else:
+                if r < t0:
+                    return None
+                if r < t1:
+                    t1 = r
+    return (x0 + t0 * dx, y0 + t0 * dy, x0 + t1 * dx, y0 + t1 * dy)
+
+
+def _calibrate_graticule_page(
+    page: fitz.Page,
+    drawings: List[Dict[str, Any]],
+    target_crs: str,
+    sheet_id_re: re.Pattern[str],
+    fallback_id: str,
+) -> Tuple[str, fitz.Rect, Dict[str, float], Dict[str, float], List[List[float]], float]:
+    """
+    Auto-calibrate a detail map sheet from its neatline frame and edge lat/lon graticule ticks.
+    Returns (sheet_id, frame_rect, neatline_norm, utm_to_norm_affine, bounds_wgs84, rms_m).
+    """
+    pw, ph = float(page.rect.width), float(page.rect.height)
+    best_frame: Optional[fitz.Rect] = None
+    best_area = 0.0
+    red_boxes: List[fitz.Rect] = []
+
+    for d in drawings:
+        r = d["rect"]
+        c = d.get("color")
+        rgb = tuple(round(x * 255) for x in c) if c else None
+        area = float(r.width * r.height)
+        w = round(d.get("width") or 0.0, 2)
+        if rgb == (0, 0, 0) and len(d["items"]) <= 5 and 0.8 <= w <= 1.6 and 0.40 <= area / (pw * ph) <= 0.85:
+            if area > best_area:
+                best_area = area
+                best_frame = r
+        if (
+            rgb
+            and rgb[0] > 200
+            and rgb[1] < 50
+            and rgb[2] < 50
+            and r.x0 > pw * 0.72
+            and r.y1 < ph * 0.35
+            and r.width > 10
+            and r.height > 10
+        ):
+            red_boxes.append(r)
+
+    if best_frame is None:
+        raise ValueError(f"Could not detect neatline frame on page {fallback_id}.")
+
+    text_dict = page.get_text("dict")
+    sheet_id = fallback_id
+    if red_boxes:
+        rb = red_boxes[0]
+        for blk in text_dict["blocks"]:
+            for ln in blk.get("lines", []):
+                for sp in ln.get("spans", []):
+                    t = sp["text"].strip()
+                    if sheet_id_re.match(t):
+                        sx = 0.5 * (sp["bbox"][0] + sp["bbox"][2])
+                        sy = 0.5 * (sp["bbox"][1] + sp["bbox"][3])
+                        if rb.x0 <= sx <= rb.x1 and rb.y0 <= sy <= rb.y1:
+                            sheet_id = t
+
+    fx0, fy0, fx1, fy1 = float(best_frame.x0), float(best_frame.y0), float(best_frame.x1), float(best_frame.y1)
+    top_ticks: List[float] = []
+    bot_ticks: List[float] = []
+    left_ticks: List[float] = []
+    right_ticks: List[float] = []
+    for d in drawings:
+        r = d["rect"]
+        if r.width < 1.5 and 2.0 <= r.height <= 12.0 and fx0 <= r.x0 <= fx1:
+            if abs(r.y1 - fy0) < 3.0 or abs(r.y0 - fy0) < 3.0:
+                top_ticks.append(0.5 * (r.x0 + r.x1))
+            elif abs(r.y0 - fy1) < 3.0 or abs(r.y1 - fy1) < 3.0:
+                bot_ticks.append(0.5 * (r.x0 + r.x1))
+        elif r.height < 1.5 and 2.0 <= r.width <= 12.0 and fy0 <= r.y0 <= fy1:
+            if abs(r.x1 - fx0) < 3.0 or abs(r.x0 - fx0) < 3.0:
+                left_ticks.append(0.5 * (r.y0 + r.y1))
+            elif abs(r.x0 - fx1) < 3.0 or abs(r.x1 - fx1) < 3.0:
+                right_ticks.append(0.5 * (r.y0 + r.y1))
+
+    lon_lines: Dict[float, Dict[str, Tuple[float, float]]] = {}
+    lat_lines: Dict[float, Dict[str, Tuple[float, float]]] = {}
+    for blk in text_dict["blocks"]:
+        for ln in blk.get("lines", []):
+            for sp in ln.get("spans", []):
+                parsed = _parse_dms_token(sp["text"])
+                if not parsed:
+                    continue
+                axis, val = parsed
+                sx = 0.5 * (sp["bbox"][0] + sp["bbox"][2])
+                sy = 0.5 * (sp["bbox"][1] + sp["bbox"][3])
+                if axis == "lon":
+                    if sy < fy0 and top_ticks:
+                        tx = min(top_ticks, key=lambda x: abs(x - sx))
+                        if abs(tx - sx) < 25.0:
+                            lon_lines.setdefault(val, {})["top"] = (tx, fy0)
+                    elif sy > fy1 and bot_ticks:
+                        tx = min(bot_ticks, key=lambda x: abs(x - sx))
+                        if abs(tx - sx) < 25.0:
+                            lon_lines.setdefault(val, {})["bot"] = (tx, fy1)
+                else:
+                    if sx < fx0 and left_ticks:
+                        ty = min(left_ticks, key=lambda y: abs(y - sy))
+                        if abs(ty - sy) < 25.0:
+                            lat_lines.setdefault(val, {})["left"] = (fx0, ty)
+                    elif sx > fx1 and right_ticks:
+                        ty = min(right_ticks, key=lambda y: abs(y - sy))
+                        if abs(ty - sy) < 25.0:
+                            lat_lines.setdefault(val, {})["right"] = (fx1, ty)
+
+    to_proj = Transformer.from_crs("EPSG:4326", target_crs, always_xy=True)
+    to_wgs84 = Transformer.from_crs(target_crs, "EPSG:4326", always_xy=True)
+
+    gcps_proj: List[List[float]] = []
+    gcps_uv: List[List[float]] = []
+    for lon_val, ends_lon in lon_lines.items():
+        if "top" not in ends_lon or "bot" not in ends_lon:
+            continue
+        x1, y1 = ends_lon["top"]
+        x2, y2 = ends_lon["bot"]
+        for lat_val, ends_lat in lat_lines.items():
+            if "left" not in ends_lat or "right" not in ends_lat:
+                continue
+            x3, y3 = ends_lat["left"]
+            x4, y4 = ends_lat["right"]
+            denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
+            if abs(denom) < 1e-9:
+                continue
+            px = ((x1 * y2 - y1 * x2) * (x3 - x4) - (x1 - x2) * (x3 * y4 - y3 * x4)) / denom
+            py = ((x1 * y2 - y1 * x2) * (y3 - y4) - (y1 - y2) * (x3 * y4 - y3 * x4)) / denom
+            e, n = to_proj.transform(lon_val, lat_val)
+            gcps_proj.append([float(e), float(n), 1.0])
+            gcps_uv.append([px / pw, py / ph])
+
+    if len(gcps_proj) < 4:
+        raise ValueError(f"Insufficient graticule intersections ({len(gcps_proj)}) on sheet {sheet_id}.")
+
+    mat_p = np.asarray(gcps_proj, dtype=np.float64)
+    mat_uv = np.asarray(gcps_uv, dtype=np.float64)
+    u_c = np.linalg.lstsq(mat_p, mat_uv[:, 0], rcond=None)[0]
+    v_c = np.linalg.lstsq(mat_p, mat_uv[:, 1], rcond=None)[0]
+    affine = {
+        "a": float(u_c[0]),
+        "b": float(u_c[1]),
+        "c": float(v_c[0]),
+        "d": float(v_c[1]),
+        "tx": float(u_c[2]),
+        "ty": float(v_c[2]),
+    }
+
+    errs = []
+    for (e_t, n_t, _), (u_v, v_v) in zip(gcps_proj, gcps_uv):
+        e_est, n_est = invert_affine(affine, u_v, v_v)
+        errs.append((e_est - e_t) ** 2 + (n_est - n_t) ** 2)
+    rms_m = round(float(math.sqrt(sum(errs) / len(errs))), 2)
+
+    neatline_norm = {
+        "u_min": round(fx0 / pw, 5),
+        "u_max": round(fx1 / pw, 5),
+        "v_min": round(fy0 / ph, 5),
+        "v_max": round(fy1 / ph, 5),
+    }
+    corners_uv = [
+        (neatline_norm["u_min"], neatline_norm["v_max"]),
+        (neatline_norm["u_max"], neatline_norm["v_max"]),
+        (neatline_norm["u_max"], neatline_norm["v_min"]),
+        (neatline_norm["u_min"], neatline_norm["v_min"]),
+        (neatline_norm["u_min"], neatline_norm["v_max"]),
+    ]
+    bounds_wgs84 = []
+    for cu, cv in corners_uv:
+        ce, cn = invert_affine(affine, cu, cv)
+        lon, lat = to_wgs84.transform(ce, cn)
+        bounds_wgs84.append([round(float(lon), 6), round(float(lat), 6)])
+
+    return sheet_id, best_frame, neatline_norm, affine, bounds_wgs84, rms_m
+
+
+def run_graticule_vector_contours_extractor(
+    jurisdiction: str,
+    spec: Dict[str, Any],
+    pdf_root: Optional[Path] = None,
+    resolution_m: float = 25.0,
+    sor_iters: int = 300,
+    out_rel: Optional[str] = None,
+    qa_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """
+    Split, auto-calibrate (via edge lat/lon graticule ticks), and extract continuous scalar
+    grids from multi-page PDFs with color/width-coded vector contour lines (e.g., Oahu
+    Basic Wind Speed Risk Category II maps).
+    """
+    t0 = time.time()
+    sheets_path = REPO_ROOT / "data" / jurisdiction / "sheets.json"
+    sheets_data = load_json(sheets_path)
+    pdf_path = resolve_source_pdf(str(spec["pdf"]), pdf_root=pdf_root)
+
+    res_m = float(resolution_m)
+    utm_bounds, nx, ny = compute_jurisdiction_utm_bounds(sheets_data, res_m)
+    min_e, _, _, max_n = utm_bounds
+    print(f"[{spec['id']}] Source PDF:  {pdf_path}")
+    print(f"[{spec['id']}] Target grid: {nx} x {ny} px @ {res_m:.1f} m/px  bounds={utm_bounds}")
+
+    styles = [
+        (float(st["value"]), tuple(int(c) for c in st["rgb"]), float(st["width"]))
+        for st in spec["styles"]
+    ]
+    rgb_tol = int(spec.get("rgb_tol", 8))
+    width_tol = float(spec.get("width_tol", 0.18))
+    sheet_id_re = re.compile(str(spec.get("sheet_id_regex", r"^[A-Z]\d+$")))
+    start_page = int(spec.get("start_page", 2))
+
+    canvases: Dict[float, Image.Image] = {val: Image.new("L", (nx, ny), 0) for val, _, _ in styles}
+    draws: Dict[float, ImageDraw.ImageDraw] = {val: ImageDraw.Draw(img) for val, img in canvases.items()}
+
+    publish_cfg = spec.get("publish_map")
+    published_sheets: List[Dict[str, Any]] = []
+    tiles_out_dir: Optional[Path] = None
+    tile_base_url = ""
+    if publish_cfg:
+        tile_base_url = str(publish_cfg["tile_base_url"])
+        if not tile_base_url.endswith("/"):
+            tile_base_url += "/"
+        tiles_out_dir = REPO_ROOT / tile_base_url
+        tiles_out_dir.mkdir(parents=True, exist_ok=True)
+
+    doc = fitz.open(pdf_path)
+    try:
+        end_page = int(spec.get("end_page", len(doc)))
+        total_segments = {val: 0 for val, _, _ in styles}
+        rms_list: List[float] = []
+
+        for pno in range(start_page, end_page + 1):
+            page = doc[pno - 1]
+            pw, ph = float(page.rect.width), float(page.rect.height)
+            drawings = page.get_drawings()
+            sheet_id, frame, neatline_norm, affine, bounds_wgs84, rms_m = _calibrate_graticule_page(
+                page, drawings, sheets_data["crs"], sheet_id_re, f"P{pno}"
+            )
+            rms_list.append(rms_m)
+            fx0, fy0, fx1, fy1 = float(frame.x0), float(frame.y0), float(frame.x1), float(frame.y1)
+
+            mat = np.array([[affine["a"], affine["b"]], [affine["c"], affine["d"]]], dtype=np.float64)
+            inv = np.linalg.inv(mat)
+            tx_a, ty_a = affine["tx"], affine["ty"]
+
+            def pt_to_grid(x_pt: float, y_pt: float) -> Tuple[float, float]:
+                du = x_pt / pw - tx_a
+                dv = y_pt / ph - ty_a
+                e = inv[0, 0] * du + inv[0, 1] * dv
+                n = inv[1, 0] * du + inv[1, 1] * dv
+                return (e - min_e) / res_m - 0.5, (max_n - n) / res_m - 0.5
+
+            page_counts: Dict[float, int] = {}
+            for d in drawings:
+                c = d.get("color")
+                if c is None:
+                    continue
+                r = d["rect"]
+                if r.x1 < fx0 or r.x0 > fx1 or r.y1 < fy0 or r.y0 > fy1:
+                    continue
+                # Skip neatline border rectangle itself
+                if (
+                    len(d["items"]) <= 5
+                    and abs(r.x0 - fx0) < 2.0
+                    and abs(r.x1 - fx1) < 2.0
+                    and abs(r.y0 - fy0) < 2.0
+                    and abs(r.y1 - fy1) < 2.0
+                ):
+                    continue
+                rgb = (round(c[0] * 255), round(c[1] * 255), round(c[2] * 255))
+                w = float(d.get("width") or 0.0)
+                matched_val: Optional[float] = None
+                for val, s_rgb, s_w in styles:
+                    if (
+                        abs(rgb[0] - s_rgb[0]) <= rgb_tol
+                        and abs(rgb[1] - s_rgb[1]) <= rgb_tol
+                        and abs(rgb[2] - s_rgb[2]) <= rgb_tol
+                        and abs(w - s_w) <= width_tol
+                    ):
+                        matched_val = val
+                        break
+                if matched_val is None:
+                    continue
+
+                dr = draws[matched_val]
+                for item in d["items"]:
+                    op = item[0]
+                    if op == "l":
+                        p1, p2 = item[1], item[2]
+                        clipped = _clip_segment_to_rect(p1.x, p1.y, p2.x, p2.y, fx0, fy0, fx1, fy1)
+                        if clipped is not None:
+                            g1 = pt_to_grid(clipped[0], clipped[1])
+                            g2 = pt_to_grid(clipped[2], clipped[3])
+                            dr.line([g1, g2], fill=255, width=1)
+                            page_counts[matched_val] = page_counts.get(matched_val, 0) + 1
+                    elif op == "c":
+                        p0, p1, p2, p3 = item[1], item[2], item[3], item[4]
+                        prev = (p0.x, p0.y)
+                        for k in range(1, 5):
+                            t = k / 4.0
+                            mt = 1.0 - t
+                            bx = mt**3 * p0.x + 3 * mt**2 * t * p1.x + 3 * mt * t**2 * p2.x + t**3 * p3.x
+                            by = mt**3 * p0.y + 3 * mt**2 * t * p1.y + 3 * mt * t**2 * p2.y + t**3 * p3.y
+                            clipped = _clip_segment_to_rect(prev[0], prev[1], bx, by, fx0, fy0, fx1, fy1)
+                            if clipped is not None:
+                                g1 = pt_to_grid(clipped[0], clipped[1])
+                                g2 = pt_to_grid(clipped[2], clipped[3])
+                                dr.line([g1, g2], fill=255, width=1)
+                                page_counts[matched_val] = page_counts.get(matched_val, 0) + 1
+                            prev = (bx, by)
+
+            for v, cnt in page_counts.items():
+                total_segments[v] += cnt
+
+            if publish_cfg and tiles_out_dir is not None:
+                tile_file = f"{sheet_id}.pdf"
+                tile_out = tiles_out_dir / tile_file
+                single = fitz.open()
+                single.insert_pdf(doc, from_page=pno - 1, to_page=pno - 1)
+                single.save(tile_out, garbage=4, deflate=True)
+                single.close()
+                prefix = str(publish_cfg.get("sheet_label_prefix", publish_cfg["label"]))
+                published_sheets.append(
+                    {
+                        "sheet_id": sheet_id,
+                        "source_page": pno,
+                        "label": f"{prefix} {sheet_id}",
+                        "tile_file": tile_file,
+                        "page_size_pt": {"width": round(pw, 2), "height": round(ph, 2)},
+                        "neatline_norm": neatline_norm,
+                        "bounds_wgs84": bounds_wgs84,
+                        "utm_to_norm_affine": affine,
+                        "rms_error_m": rms_m,
+                        "calibrated": True,
+                        "calibration_method": "graticule_ticks_auto",
+                    }
+                )
+
+            summary = ", ".join(f"{v:.0f}:{c}" for v, c in sorted(page_counts.items())) or "no contours"
+            print(f"  p.{pno:2d} {sheet_id:3s} (RMS={rms_m:.2f} m): {summary}")
+
+        print(
+            f"Calibrated {len(rms_list)} sheets (mean RMS={sum(rms_list)/len(rms_list):.2f} m, "
+            f"max RMS={max(rms_list):.2f} m)"
+        )
+
+        # Land mask: reuse aligned jurisdiction grid if configured, else full bounding box
+        land_mask_rel = spec.get("land_mask_from_grid")
+        if land_mask_rel and (REPO_ROOT / land_mask_rel).exists():
+            ref = np.asarray(Image.open(REPO_ROOT / land_mask_rel).convert("L"), dtype=np.uint8)
+            if ref.shape == (ny, nx):
+                land_mask = ref > 0
+                print(f"Using aligned land mask from {land_mask_rel} ({int(land_mask.sum()):,} land px)")
+            else:
+                land_mask = np.ones((ny, nx), dtype=bool)
+        else:
+            land_mask = np.ones((ny, nx), dtype=bool)
+
+        class_masks: Dict[float, np.ndarray] = {
+            val: (np.asarray(img, dtype=np.uint8) > 0) for val, img in canvases.items()
+        }
+        val_sum = np.zeros((ny, nx), dtype=np.float32)
+        val_cnt = np.zeros((ny, nx), dtype=np.uint8)
+        for val, m in sorted(class_masks.items()):
+            print(f"  Contour {val:5.1f}: {int(m.sum()):6,d} grid cells ({total_segments[val]:,d} vector segs)")
+            val_sum[m] += float(val)
+            val_cnt[m] += 1
+
+        fixed_mask = val_cnt > 0
+        fixed_vals = np.zeros((ny, nx), dtype=np.float32)
+        fixed_vals[fixed_mask] = val_sum[fixed_mask] / val_cnt[fixed_mask]
+        print(f"Total fixed contour grid cells: {int(fixed_mask.sum()):,}")
+
+        print("Solving multigrid Laplace interpolation (∇²u = 0)...")
+        surface = solve_laplace_multigrid(
+            fixed_mask,
+            fixed_vals,
+            default_init=float(spec.get("default_init", spec["min_value"])),
+            levels=5,
+            fine_iters=int(sor_iters),
+            tol=float(spec.get("laplace_tol", 5e-3)),
+        )
+        surface = np.clip(surface, float(spec["min_value"]), float(spec["max_value"]))
+
+        scale = float(spec.get("scale", 1.0))
+        nodata = int(spec.get("nodata", 0))
+        grid_u8 = np.rint(surface / scale).astype(np.uint8)
+        grid_u8[~land_mask] = nodata
+
+        target_rel = out_rel or f"data/{jurisdiction}/{spec['id']}_grid.png"
+        out_path = REPO_ROOT / target_rel
+        save_lossless_gray_png(grid_u8, out_path)
+        size_kb = out_path.stat().st_size / 1024.0
+        print(f"Saved {out_path} ({nx}x{ny}, {size_kb:.1f} KB) in {time.time() - t0:.1f}s")
+
+        entry: Dict[str, Any] = {
+            "id": spec["id"],
+            "label": spec["label"],
+            "mode": "continuous",
+            "path": target_rel,
+            "crs": sheets_data["crs"],
+            "bounds_projected": utm_bounds,
+            "resolution_m": res_m,
+            "width": nx,
+            "height": ny,
+            "scale": scale,
+            "unit": str(spec.get("unit", "")),
+            "decimals": int(spec.get("decimals", 2)),
+            "nodata": nodata,
+            "contour_step": float(spec.get("contour_step", 10.0)),
+            "min_value": float(spec["min_value"]),
+            "max_value": float(spec["max_value"]),
+            "source_method": "pdf_graticule_vector_contour_laplace_v1",
+        }
+        if spec.get("short_label"):
+            entry["short_label"] = str(spec["short_label"])
+        if spec.get("contour_levels"):
+            entry["contour_levels"] = [float(v) for v in spec["contour_levels"]]
+
+        upsert_criteria_grid_entry(sheets_data, entry)
+        if publish_cfg and published_sheets:
+            layer_entry = {
+                "id": str(publish_cfg["id"]),
+                "label": str(publish_cfg["label"]),
+                "tile_base_url": tile_base_url,
+                "sheets": published_sheets,
+            }
+            upsert_map_layer_entry(sheets_data, layer_entry)
+            print(f"Published {len(published_sheets)} tile PDFs -> {tiles_out_dir}")
+        save_json(sheets_path, sheets_data)
+        print(f"Updated {sheets_path} with criteria_grids[{spec['id']!r}].")
+
+        if qa_dir:
+            render_contour_qa_images(qa_dir, grid_u8, land_mask, class_masks, spec)
+            print(f"Saved QA overlays to {qa_dir}")
+        return entry
+    finally:
+        doc.close()
+
+
+def cmd_extract_graticule_contours(args: argparse.Namespace) -> None:
+    spec = load_json(Path(args.spec_json))
+    if args.pdf:
+        spec["pdf"] = args.pdf
+    run_graticule_vector_contours_extractor(
+        jurisdiction=args.jurisdiction,
+        spec=spec,
+        pdf_root=Path(args.pdf_root) if args.pdf_root else None,
+        resolution_m=float(args.resolution_m),
+        sor_iters=int(args.sor_iters),
+        out_rel=args.out,
+        qa_dir=Path(args.qa_dir) if args.qa_dir else None,
+    )
+
+
 # ---------------- Subcommand: build (Unified Declarative Pipeline Runner) ----------------
 
 
@@ -1633,6 +2140,16 @@ def cmd_build(args: argparse.Namespace) -> None:
                 spec=item,
                 pdf_root=pdf_root,
                 resolution_m=res_m,
+                out_rel=out_rel,
+                qa_dir=qa_dir,
+            )
+        elif extractor == "graticule_vector_contours":
+            run_graticule_vector_contours_extractor(
+                jurisdiction=jurisdiction,
+                spec=item,
+                pdf_root=pdf_root,
+                resolution_m=res_m,
+                sor_iters=int(item.get("sor_iters", 300)),
                 out_rel=out_rel,
                 qa_dir=qa_dir,
             )
@@ -1712,23 +2229,55 @@ def sample_criteria_grid(
     step = float(grid_meta.get("contour_step", 0.1))
     min_v = float(grid_meta.get("min_value", 0.0))
     max_v = float(grid_meta.get("max_value", 10.0))
-    rounded = round(interp, 2)
+    decimals = int(grid_meta.get("decimals", 2))
+    unit = str(grid_meta.get("unit", "")).strip()
+    unit_suffix = f" {unit}" if unit else ""
+    band_dec = 0 if decimals == 0 else 1
 
-    band_lo = max(min_v, math.floor((rounded + 1e-9) / step) * step)
-    band_hi = min(max_v, band_lo + step)
-    if abs(rounded - band_lo) < 1e-6:
-        band_text = f"on {band_lo:.1f} contour" if rounded < max_v else f">= {max_v:.1f}"
+    rounded = round(interp, decimals)
+    if decimals == 0:
+        rounded = int(rounded)
+
+    levels = grid_meta.get("contour_levels")
+    if isinstance(levels, list) and len(levels) >= 2:
+        sorted_lvls = sorted(float(v) for v in levels)
+        band_lo = sorted_lvls[0]
+        band_hi = sorted_lvls[-1]
+        for idx in range(len(sorted_lvls) - 1):
+            if float(rounded) <= sorted_lvls[idx + 1] + 1e-6:
+                band_lo = sorted_lvls[idx]
+                band_hi = sorted_lvls[idx + 1]
+                break
+        if float(rounded) >= sorted_lvls[-1] - 1e-6:
+            band_lo = sorted_lvls[-1]
+            band_hi = sorted_lvls[-1]
     else:
-        band_text = f"{band_lo:.1f}–{band_hi:.1f}"
+        band_lo = max(min_v, math.floor((float(rounded) + 1e-9) / step) * step)
+        band_hi = min(max_v, band_lo + step)
 
+    if abs(float(rounded) - band_lo) < 1e-6:
+        if float(rounded) < max_v - 1e-6:
+            band_text = f"on {band_lo:.{band_dec}f}{unit_suffix} contour"
+        else:
+            band_text = f">= {max_v:.{band_dec}f}{unit_suffix}"
+    elif abs(float(rounded) - band_hi) < 1e-6:
+        if float(rounded) < max_v - 1e-6:
+            band_text = f"on {band_hi:.{band_dec}f}{unit_suffix} contour"
+        else:
+            band_text = f">= {max_v:.{band_dec}f}{unit_suffix}"
+    else:
+        band_text = f"{band_lo:.{band_dec}f}–{band_hi:.{band_dec}f}{unit_suffix}"
+
+    val_str = f"{rounded:.{decimals}f}{unit_suffix}"
     return {
         "id": grid_meta["id"],
         "label": grid_meta["label"],
         "mode": "continuous",
         "value": rounded,
+        "unit": unit,
         "band_low": round(band_lo, 2),
         "band_high": round(band_hi, 2),
-        "display": f"{rounded:.2f} ({band_text})",
+        "display": f"{val_str} ({band_text})",
     }
 
 
@@ -1821,6 +2370,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_gb.add_argument("--out", default=None, help="Optional output PNG path relative to repo root")
     p_gb.add_argument("--qa-dir", default=None, help="Optional directory to write QA zone overlays")
     p_gb.set_defaults(func=cmd_extract_geopdf_boundaries)
+
+    p_gv = sub.add_parser(
+        "extract-graticule-contours",
+        help="Split, graticule-calibrate, and extract vector contours from a multi-page wind speed PDF.",
+    )
+    p_gv.add_argument("--jurisdiction", required=True, help="e.g., us/hi/honolulu")
+    p_gv.add_argument("--spec-json", required=True, help="Vector contour spec JSON file")
+    p_gv.add_argument("--pdf", default=None, help="Override source PDF path")
+    p_gv.add_argument("--pdf-root", default=None, help="Root directory for relative source PDF paths")
+    p_gv.add_argument("--resolution-m", type=float, default=25.0, help="Grid cell size in meters (default: 25)")
+    p_gv.add_argument("--sor-iters", type=int, default=300, help="Finest-level Laplace SOR iterations (default: 300)")
+    p_gv.add_argument("--out", default=None, help="Optional output PNG path relative to repo root")
+    p_gv.add_argument("--qa-dir", default=None, help="Optional directory to write QA overlays")
+    p_gv.set_defaults(func=cmd_extract_graticule_contours)
 
     p_q = sub.add_parser("query", help="Query resolved criteria deterministically for a lat/lon coordinate.")
     p_q.add_argument("--jurisdiction", required=True, help="e.g., us/hi/honolulu")
