@@ -4,135 +4,180 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Wind Criteria Helper</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=4" />
+  <link rel="stylesheet" href="styles.css?v=6" />
   <script src="https://cdn.jsdelivr.net/npm/proj4@2.11.0/dist/proj4.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 </head>
 <body>
   <header class="app-header">
-    <div class="brand">
-      <div>
+    <div class="header-left">
+      <div class="brand">
         <h1>Wind Criteria Helper</h1>
-        <p class="subtitle">Official county Wind Topographic Factor sheet locator &amp; permit exhibit generator</p>
       </div>
+
+      <nav class="mode-tabs" role="tablist" aria-label="App view">
+        <button
+          type="button"
+          id="tab-lookup"
+          class="mode-tab active"
+          role="tab"
+          aria-selected="true"
+          data-mode="lookup"
+        >
+          Lookup
+        </button>
+        <button
+          type="button"
+          id="tab-browse"
+          class="mode-tab"
+          role="tab"
+          aria-selected="false"
+          data-mode="browse"
+        >
+          Browse Maps
+        </button>
+      </nav>
     </div>
 
-    <form id="search-form" class="search-bar" autocomplete="off">
-      <select id="jurisdiction-select" aria-label="Jurisdiction filter">
-        <option value="auto">Auto (All Jurisdictions)</option>
-      </select>
-      <input
-        id="query-input"
-        type="text"
-        placeholder="Paste lat, lon (21.3185, -157.8551 — most accurate) or enter a street address"
-        aria-label="Latitude and longitude or street address"
-        required
-      />
-      <button type="submit" id="search-btn" class="btn btn-primary">Locate</button>
-    </form>
+    <div class="header-actions">
+      <div class="export-dropdown" id="export-dropdown">
+        <button
+          type="button"
+          id="export-menu-btn"
+          class="btn btn-secondary export-trigger"
+          aria-haspopup="menu"
+          aria-expanded="false"
+          disabled
+        >
+          <span>Export</span>
+          <svg viewBox="0 0 12 12" width="12" height="12" fill="currentColor" aria-hidden="true">
+            <path d="M2.2 4.2a.75.75 0 0 1 1.06 0L6 6.94l2.74-2.74a.75.75 0 1 1 1.06 1.06l-3.27 3.27a.75.75 0 0 1-1.06 0L2.2 5.26a.75.75 0 0 1 0-1.06Z" />
+          </svg>
+        </button>
+        <div id="export-menu" class="export-menu" role="menu" hidden>
+          <button type="button" id="download-pdf-btn" class="export-menu-item export-menu-primary" role="menuitem" disabled>
+            Download Permit Exhibit (PDF)
+          </button>
+          <button type="button" id="download-png-btn" class="export-menu-item" role="menuitem" disabled>
+            Download Zoomed Snapshot (PNG)
+          </button>
+          <button type="button" id="copy-link-btn" class="export-menu-item" role="menuitem" disabled>
+            Copy Shareable Link
+          </button>
+        </div>
+      </div>
 
-    <a
-      class="repo-link"
-      href="https://github.com/aeclib/wind-criteria-tools"
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label="View source on GitHub"
-      title="View source on GitHub"
-    >
-      <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
-        <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
-      </svg>
-      <span>GitHub</span>
-    </a>
+      <a
+        class="repo-link"
+        href="https://github.com/aeclib/wind-criteria-tools"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="View source on GitHub"
+        title="View source on GitHub"
+      >
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+        </svg>
+        <span>GitHub</span>
+      </a>
+    </div>
   </header>
 
   <main class="workspace">
     <aside class="sidebar">
-      <section class="panel" id="status-panel">
-        <h2>Site Lookup</h2>
-        <div id="status-banner" class="status-banner status-idle">
-          Paste <code>lat, lon</code> coordinates or enter a street address — or open a direct link with
-          <code>?lat=...&amp;lon=...</code>.
-        </div>
-
-        <div id="criteria-results" class="criteria-results" hidden>
-          <div id="criteria-cards" class="criteria-cards"></div>
-          <p class="hint criteria-disclaimer">
-            Interpolated from official county PDF contours; verify visually against the pinned map sheet.
-          </p>
-        </div>
-
-        <dl class="meta-grid" id="site-meta" hidden>
-          <div>
-            <dt>Resolved Address</dt>
-            <dd id="meta-address">—</dd>
+      <div id="lookup-view" class="sidebar-view">
+        <section class="panel" id="search-panel">
+          <h2>Site Search</h2>
+          <form id="search-form" class="sidebar-search-form" autocomplete="off">
+            <label class="field-label field-label-first" for="jurisdiction-select">Jurisdiction</label>
+            <select id="jurisdiction-select" aria-label="Jurisdiction filter">
+              <option value="auto">Auto (All Jurisdictions)</option>
+            </select>
+            <div class="field-label-row">
+              <label class="field-label" for="query-input">Coordinates or Address</label>
+              <span class="info-tip" tabindex="0" aria-describedby="coord-tip">
+                ?
+                <span id="coord-tip" class="info-tip-bubble" role="tooltip">
+                  Paste <code>lat, lon</code> coordinates (e.g., from Google Maps) for best accuracy — address lookup uses free OpenStreetMap geocoding and may miss or approximate some street addresses.
+                </span>
+              </span>
+            </div>
+            <input
+              id="query-input"
+              type="text"
+              placeholder="21.3185, -157.8551 or street address"
+              aria-label="Latitude and longitude or street address"
+              required
+            />
+            <button type="submit" id="search-btn" class="btn btn-primary">Locate</button>
+          </form>
+          <div id="resolved-address-box" class="resolved-address" hidden>
+            <span class="resolved-address-label">Resolved Address</span>
+            <span id="meta-address" class="resolved-address-value"></span>
           </div>
-          <div>
-            <dt>Coordinates (WGS84)</dt>
-            <dd id="meta-coords" class="mono">—</dd>
-          </div>
-          <div>
-            <dt>Jurisdiction</dt>
-            <dd id="meta-jurisdiction">—</dd>
-          </div>
-          <div>
-            <dt>Active Sheet</dt>
-            <dd id="meta-sheet" class="mono">—</dd>
-          </div>
-          <div>
-            <dt>Normalized Position</dt>
-            <dd id="meta-uv" class="mono">—</dd>
-          </div>
-        </dl>
+        </section>
 
-        <p class="hint">
-          <strong>Tip:</strong> Paste <code>lat, lon</code> coordinates (e.g., from Google Maps) for best accuracy — address lookup uses free OpenStreetMap geocoding and may miss or approximate some street addresses.
-        </p>
-      </section>
+        <section class="panel" id="status-panel">
+          <h2>Results</h2>
+          <div id="status-banner" class="status-banner status-idle">
+            Paste <code>lat, lon</code> coordinates or enter a street address above — or open a direct link with
+            <code>?lat=...&amp;lon=...</code>.
+          </div>
 
-      <section class="panel" id="matches-panel" hidden>
-        <h2>Matching Sheets</h2>
-        <p class="hint">Multiple sheets cover this location. Toggle to compare adjacent tiles:</p>
-        <div id="sheet-pills" class="sheet-pills"></div>
-      </section>
+          <div id="criteria-results" class="criteria-results" hidden>
+            <div id="criteria-cards" class="criteria-cards"></div>
+          </div>
 
-      <section class="panel">
-        <h2>Permit Submittal Export</h2>
-        <div class="export-actions">
-          <button type="button" id="download-pdf-btn" class="btn btn-accent" disabled>
-            Download Permit Exhibit (PDF)
-          </button>
-          <button type="button" id="download-png-btn" class="btn btn-secondary" disabled>
-            Download Zoomed Snapshot (PNG)
-          </button>
-          <button type="button" id="copy-link-btn" class="btn btn-ghost" disabled>
-            Copy Shareable Link
-          </button>
-        </div>
-        <p class="hint" id="export-hint">
-          Exports a single-page vector PDF with site crosshair and coordinate stamp ready for permit submittal.
-        </p>
-      </section>
+          <dl class="meta-grid" id="site-meta" hidden>
+            <div>
+              <dt>Coordinates (WGS84)</dt>
+              <dd id="meta-coords" class="mono">—</dd>
+            </div>
+            <div>
+              <dt>Jurisdiction</dt>
+              <dd id="meta-jurisdiction">—</dd>
+            </div>
+            <div>
+              <dt>Active Sheet</dt>
+              <dd id="meta-sheet" class="mono">—</dd>
+            </div>
+            <div>
+              <dt>Normalized Position</dt>
+              <dd id="meta-uv" class="mono">—</dd>
+            </div>
+          </dl>
+        </section>
 
-      <section class="panel">
-        <h2>Browse Map Tiles</h2>
-        <label class="field-label" for="browse-jurisdiction">Jurisdiction</label>
-        <select id="browse-jurisdiction"></select>
-        <label class="field-label" for="browse-sheet">Sheet Tile</label>
-        <div class="browse-row">
-          <select id="browse-sheet"></select>
-          <button type="button" id="browse-open-btn" class="btn btn-secondary">Open</button>
-        </div>
-        <p class="hint" id="calibration-note"></p>
-      </section>
+        <section class="panel" id="matches-panel" hidden>
+          <h2>Matching Sheets</h2>
+          <p class="hint">Multiple sheets cover this location. Toggle to compare adjacent tiles:</p>
+          <div id="sheet-pills" class="sheet-pills"></div>
+        </section>
+      </div>
+
+      <div id="browse-view" class="sidebar-view" hidden>
+        <section class="panel" id="browse-panel">
+          <h2>Browse Maps</h2>
+          <label class="field-label field-label-first" for="browse-jurisdiction">Jurisdiction</label>
+          <select id="browse-jurisdiction" aria-label="Browse jurisdiction"></select>
+          <label class="field-label" for="browse-layer-select">Map Layer</label>
+          <select id="browse-layer-select" aria-label="Map layer"></select>
+          <label class="field-label" for="browse-sheet">Sheet Tile</label>
+          <div class="browse-row">
+            <select id="browse-sheet" aria-label="Sheet tile"></select>
+            <button type="button" id="browse-open-btn" class="btn btn-secondary">Open</button>
+          </div>
+        </section>
+      </div>
     </aside>
 
     <section class="viewer-shell">
       <div class="viewer-toolbar">
         <div class="toolbar-left">
           <div id="layer-switcher" class="layer-switcher" role="tablist" aria-label="Map layer view" hidden></div>
-          <span id="viewer-title" class="viewer-title">No sheet loaded</span>
         </div>
+
         <div class="toolbar-controls">
           <button type="button" id="zoom-out-btn" class="btn btn-icon" title="Zoom out" disabled>−</button>
           <span id="zoom-readout" class="zoom-readout">100%</span>
@@ -145,7 +190,7 @@
       <div id="viewer-viewport" class="viewer-viewport">
         <div id="empty-state" class="empty-state">
           <div class="empty-icon">⊕</div>
-          <p>Search an address, paste <code>lat, lon</code>, or open a map tile from the sidebar.</p>
+          <p>Search coordinates or an address in the sidebar, or switch to <strong>Browse Maps</strong>.</p>
         </div>
 
         <div id="loading-overlay" class="loading-overlay" hidden>
@@ -161,6 +206,6 @@
     </section>
   </main>
 
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=5"></script>
 </body>
 </html>
