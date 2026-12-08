@@ -54,6 +54,7 @@ const els = {
   exportMenuBtn: document.getElementById("export-menu-btn"),
   exportMenu: document.getElementById("export-menu"),
   downloadPdfBtn: document.getElementById("download-pdf-btn"),
+  downloadAllPdfBtn: document.getElementById("download-all-pdf-btn"),
   downloadPngBtn: document.getElementById("download-png-btn"),
   copyLinkBtn: document.getElementById("copy-link-btn"),
   browseJurisdiction: document.getElementById("browse-jurisdiction"),
@@ -563,9 +564,16 @@ function setExportMenuOpen(isOpen) {
 function updateSidebarMeta() {
   const hasSheet = Boolean(state.activeSheet);
   const canExport = hasSheet || Boolean(state.activeSite);
+  const canExportAll = Boolean(
+    state.activeJurisdiction &&
+    state.activeSite &&
+    state.activeProjected &&
+    getJurisdictionLayers(state.activeJurisdiction).length > 1
+  );
   els.exportMenuBtn.disabled = !canExport;
   if (!canExport) setExportMenuOpen(false);
   els.downloadPdfBtn.disabled = !hasSheet;
+  els.downloadAllPdfBtn.disabled = !canExportAll;
   els.downloadPngBtn.disabled = !hasSheet;
   els.copyLinkBtn.disabled = !canExport;
   els.zoomInBtn.disabled = !hasSheet;
@@ -871,6 +879,80 @@ function sanitizePdfText(text) {
     .replace(/[^\x20-\x7E]/g, "");
 }
 
+function stampExhibitPage(page, { fontBold, fontReg, rgb, jurisdiction, layer, sheet, pin, site, criteria, dateStr }) {
+  const { width, height } = page.getSize();
+  const spec = state.exhibitSpec;
+  const ch = spec.crosshair;
+  const pinColor = rgb(...ch.color_rgb);
+  const haloColor = rgb(...ch.halo_color_rgb);
+
+  // Draw crosshair at (u * width, (1 - v) * height) — PDF uses bottom-left origin
+  if (pin) {
+    const px = pin.u * width;
+    const py = (1 - pin.v) * height;
+    const haloWidth = ch.stroke_width_pt + ch.halo_extra_width_pt;
+
+    // White halo for legibility over dark contour/hillshade lines
+    page.drawCircle({ x: px, y: py, size: ch.outer_ring_radius_pt, borderColor: haloColor, borderWidth: haloWidth });
+    page.drawLine({ start: { x: px - ch.arm_length_pt, y: py }, end: { x: px + ch.arm_length_pt, y: py }, color: haloColor, thickness: haloWidth });
+    page.drawLine({ start: { x: px, y: py - ch.arm_length_pt }, end: { x: px, y: py + ch.arm_length_pt }, color: haloColor, thickness: haloWidth });
+
+    // Red crosshair + center dot
+    page.drawCircle({ x: px, y: py, size: ch.outer_ring_radius_pt, borderColor: pinColor, borderWidth: ch.stroke_width_pt });
+    page.drawLine({ start: { x: px - ch.arm_length_pt, y: py }, end: { x: px + ch.arm_length_pt, y: py }, color: pinColor, thickness: ch.stroke_width_pt });
+    page.drawLine({ start: { x: px, y: py - ch.arm_length_pt }, end: { x: px, y: py + ch.arm_length_pt }, color: pinColor, thickness: ch.stroke_width_pt });
+    page.drawCircle({ x: px, y: py, size: ch.inner_dot_radius_pt, color: pinColor });
+  }
+
+  // Draw permit submittal callout box inside top-left of map neatline
+  const co = spec.callout;
+  const nl = sheet.neatline_norm || { u_min: 0.04, v_min: 0.06 };
+  const boxX = nl.u_min * width + co.margin_pt;
+  const layerTitle = (layer.label || "WIND CRITERIA").toUpperCase();
+  const lines = [
+    `PERMIT EXHIBIT - ${layerTitle} (${sheet.sheet_id})`,
+    site?.label ? `Site: ${site.label}` : "Site: Manual Sheet View",
+    site
+      ? `Coords: ${site.lat.toFixed(6)}, ${site.lon.toFixed(6)} (WGS84)`
+      : "Coords: N/A",
+    ...criteria.map((c) => {
+      const prefix = c.shortLabel || c.id.replace(/_/g, " ").toUpperCase();
+      return `${prefix}: ${c.pdfDisplay || c.display} (verify on map)`;
+    }),
+    `Source: ${jurisdiction.name} (p.${sheet.source_page})`,
+    `Generated: ${dateStr}`,
+  ].map(sanitizePdfText);
+
+  const boxH = co.padding_pt * 2 + lines.length * co.line_height_pt;
+  const boxW = co.max_width_pt;
+  const topExtra = layer.id === "exposure" ? 36 : 0;
+  const boxTopY = (1 - nl.v_min) * height - co.margin_pt - topExtra;
+  const boxY = boxTopY - boxH;
+
+  page.drawRectangle({
+    x: boxX,
+    y: boxY,
+    width: boxW,
+    height: boxH,
+    color: rgb(...co.background_rgb),
+    opacity: co.background_opacity,
+    borderColor: rgb(...co.border_rgb),
+    borderWidth: co.border_width_pt,
+  });
+
+  lines.forEach((line, idx) => {
+    const isTitle = idx === 0;
+    const truncated = line.length > 52 ? `${line.slice(0, 49)}...` : line;
+    page.drawText(truncated, {
+      x: boxX + co.padding_pt,
+      y: boxTopY - co.padding_pt - (idx + 1) * co.line_height_pt + 2,
+      size: isTitle ? co.title_font_size_pt : co.body_font_size_pt,
+      font: isTitle ? fontBold : fontReg,
+      color: isTitle ? pinColor : rgb(0.08, 0.1, 0.14),
+    });
+  });
+}
+
 async function exportPermitPdf() {
   if (!state.activeJurisdiction || !state.activeLayer || !state.activeSheet) return;
   setLoading(true, "Generating vector permit exhibit PDF...");
@@ -882,80 +964,20 @@ async function exportPermitPdf() {
     const rawBytes = await fetchTileBytes(state.activeLayer, state.activeSheet);
     const pdfDoc = await PDFDocument.load(rawBytes, { ignoreEncryption: true });
     const page = pdfDoc.getPages()[0];
-    const { width, height } = page.getSize();
-
-    const spec = state.exhibitSpec;
-    const ch = spec.crosshair;
-    const pinColor = rgb(...ch.color_rgb);
-    const haloColor = rgb(...ch.halo_color_rgb);
-
-    // Draw crosshair at (u * width, (1 - v) * height) — PDF uses bottom-left origin
-    if (state.activePin) {
-      const px = state.activePin.u * width;
-      const py = (1 - state.activePin.v) * height;
-      const haloWidth = ch.stroke_width_pt + ch.halo_extra_width_pt;
-
-      // White halo for legibility over dark contour/hillshade lines
-      page.drawCircle({ x: px, y: py, size: ch.outer_ring_radius_pt, borderColor: haloColor, borderWidth: haloWidth });
-      page.drawLine({ start: { x: px - ch.arm_length_pt, y: py }, end: { x: px + ch.arm_length_pt, y: py }, color: haloColor, thickness: haloWidth });
-      page.drawLine({ start: { x: px, y: py - ch.arm_length_pt }, end: { x: px, y: py + ch.arm_length_pt }, color: haloColor, thickness: haloWidth });
-
-      // Red crosshair + center dot
-      page.drawCircle({ x: px, y: py, size: ch.outer_ring_radius_pt, borderColor: pinColor, borderWidth: ch.stroke_width_pt });
-      page.drawLine({ start: { x: px - ch.arm_length_pt, y: py }, end: { x: px + ch.arm_length_pt, y: py }, color: pinColor, thickness: ch.stroke_width_pt });
-      page.drawLine({ start: { x: px, y: py - ch.arm_length_pt }, end: { x: px, y: py + ch.arm_length_pt }, color: pinColor, thickness: ch.stroke_width_pt });
-      page.drawCircle({ x: px, y: py, size: ch.inner_dot_radius_pt, color: pinColor });
-    }
-
-    // Draw permit submittal callout box inside top-left of map neatline
-    const co = spec.callout;
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
     const fontReg = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
-    const nl = state.activeSheet.neatline_norm || { u_min: 0.04, v_min: 0.06 };
-    const boxX = nl.u_min * width + co.margin_pt;
-    const dateStr = new Date().toISOString().slice(0, 10);
-    const layerTitle = (state.activeLayer.label || "WIND CRITERIA").toUpperCase();
-    const lines = [
-      `PERMIT EXHIBIT - ${layerTitle} (${state.activeSheet.sheet_id})`,
-      state.activeSite?.label ? `Site: ${state.activeSite.label}` : "Site: Manual Sheet View",
-      state.activeSite
-        ? `Coords: ${state.activeSite.lat.toFixed(6)}, ${state.activeSite.lon.toFixed(6)} (WGS84)`
-        : "Coords: N/A",
-      ...state.activeCriteria.map((c) => {
-        const prefix = c.shortLabel || c.id.replace(/_/g, " ").toUpperCase();
-        return `${prefix}: ${c.pdfDisplay || c.display} (verify on map)`;
-      }),
-      `Source: ${state.activeJurisdiction.name} (p.${state.activeSheet.source_page})`,
-      `Generated: ${dateStr}`,
-    ].map(sanitizePdfText);
-    const boxH = co.padding_pt * 2 + lines.length * co.line_height_pt;
-    const boxW = co.max_width_pt;
-    const topExtra = state.activeLayer.id === "exposure" ? 36 : 0;
-    const boxTopY = (1 - nl.v_min) * height - co.margin_pt - topExtra;
-    const boxY = boxTopY - boxH;
-
-    page.drawRectangle({
-      x: boxX,
-      y: boxY,
-      width: boxW,
-      height: boxH,
-      color: rgb(...co.background_rgb),
-      opacity: co.background_opacity,
-      borderColor: rgb(...co.border_rgb),
-      borderWidth: co.border_width_pt,
-    });
-
-    lines.forEach((line, idx) => {
-      const isTitle = idx === 0;
-      const truncated = line.length > 52 ? `${line.slice(0, 49)}...` : line;
-      page.drawText(truncated, {
-        x: boxX + co.padding_pt,
-        y: boxTopY - co.padding_pt - (idx + 1) * co.line_height_pt + 2,
-        size: isTitle ? co.title_font_size_pt : co.body_font_size_pt,
-        font: isTitle ? fontBold : fontReg,
-        color: isTitle ? pinColor : rgb(0.08, 0.1, 0.14),
-      });
+    stampExhibitPage(page, {
+      fontBold,
+      fontReg,
+      rgb,
+      jurisdiction: state.activeJurisdiction,
+      layer: state.activeLayer,
+      sheet: state.activeSheet,
+      pin: state.activePin,
+      site: state.activeSite,
+      criteria: state.activeCriteria,
+      dateStr: new Date().toISOString().slice(0, 10),
     });
 
     const outBytes = await pdfDoc.save();
@@ -968,6 +990,79 @@ async function exportPermitPdf() {
   } catch (err) {
     console.error("Permit PDF export failed:", err);
     setStatus(`Permit PDF export failed: ${err?.message || err}`, "error");
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function exportAllMapsPdf() {
+  if (!state.activeJurisdiction || !state.activeSite || !state.activeProjected) return;
+  const layers = getJurisdictionLayers(state.activeJurisdiction);
+  if (layers.length === 0) return;
+
+  setLoading(true, `Generating ${layers.length}-map permit packet PDF...`);
+  try {
+    if (!window.PDFLib) {
+      throw new Error("PDF export library (pdf-lib) failed to load.");
+    }
+    const { PDFDocument, StandardFonts, rgb } = window.PDFLib;
+    const mergedDoc = await PDFDocument.create();
+    const fontBold = await mergedDoc.embedFont(StandardFonts.HelveticaBold);
+    const fontReg = await mergedDoc.embedFont(StandardFonts.Helvetica);
+    const dateStr = new Date().toISOString().slice(0, 10);
+
+    let addedPages = 0;
+    for (const layer of layers) {
+      const { hits } = matchSheetsInLayer(
+        layer,
+        state.activeSite.lon,
+        state.activeSite.lat,
+        state.activeProjected.easting,
+        state.activeProjected.northing
+      );
+      if (hits.length === 0) continue;
+
+      // Preserve user's chosen overlapping tile if this layer is currently active
+      const chosen =
+        (layer.id === state.activeLayer?.id &&
+          state.activeSheet &&
+          hits.find((h) => h.sheet.sheet_id === state.activeSheet.sheet_id)) ||
+        hits[0];
+
+      setLoading(true, `Adding ${layer.label} (${chosen.sheet.sheet_id})...`);
+      const rawBytes = await fetchTileBytes(layer, chosen.sheet);
+      const srcDoc = await PDFDocument.load(rawBytes, { ignoreEncryption: true });
+      const [copiedPage] = await mergedDoc.copyPages(srcDoc, [0]);
+      mergedDoc.addPage(copiedPage);
+
+      stampExhibitPage(copiedPage, {
+        fontBold,
+        fontReg,
+        rgb,
+        jurisdiction: state.activeJurisdiction,
+        layer,
+        sheet: chosen.sheet,
+        pin: { u: chosen.u, v: chosen.v },
+        site: state.activeSite,
+        criteria: state.activeCriteria,
+        dateStr,
+      });
+      addedPages += 1;
+    }
+
+    if (addedPages === 0) {
+      throw new Error("No calibrated map sheets matched this coordinate.");
+    }
+
+    const outBytes = await mergedDoc.save();
+    const slug = state.activeJurisdiction.jurisdiction_id.replace(/\//g, "_");
+    downloadBlob(
+      new Blob([outBytes], { type: "application/pdf" }),
+      `${slug}_all_maps_exhibit.pdf`
+    );
+  } catch (err) {
+    console.error("All-maps PDF export failed:", err);
+    setStatus(`All-maps PDF export failed: ${err?.message || err}`, "error");
   } finally {
     setLoading(false);
   }
@@ -1467,6 +1562,10 @@ async function init() {
     els.downloadPdfBtn.addEventListener("click", () => {
       setExportMenuOpen(false);
       exportPermitPdf();
+    });
+    els.downloadAllPdfBtn.addEventListener("click", () => {
+      setExportMenuOpen(false);
+      exportAllMapsPdf();
     });
     els.downloadPngBtn.addEventListener("click", () => {
       setExportMenuOpen(false);

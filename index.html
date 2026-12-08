@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Wind Criteria Helper</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=4" />
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link rel="stylesheet" href="styles.css?v=7" />
   <script src="https://cdn.jsdelivr.net/npm/proj4@2.11.0/dist/proj4.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 </head>
@@ -45,7 +45,7 @@
         <button
           type="button"
           id="export-menu-btn"
-          class="btn btn-secondary export-trigger"
+          class="btn btn-success export-trigger"
           aria-haspopup="menu"
           aria-expanded="false"
           disabled
@@ -56,8 +56,11 @@
           </svg>
         </button>
         <div id="export-menu" class="export-menu" role="menu" hidden>
-          <button type="button" id="download-pdf-btn" class="export-menu-item export-menu-primary" role="menuitem" disabled>
-            Download Permit Exhibit (PDF)
+          <button type="button" id="download-pdf-btn" class="export-menu-item" role="menuitem" disabled>
+            Download Current Map (PDF)
+          </button>
+          <button type="button" id="download-all-pdf-btn" class="export-menu-item" role="menuitem" disabled>
+            Download All Maps (PDF)
           </button>
           <button type="button" id="download-png-btn" class="export-menu-item" role="menuitem" disabled>
             Download Zoomed Snapshot (PNG)
@@ -206,6 +209,6 @@
     </section>
   </main>
 
-  <script type="module" src="app.js?v=6"></script>
+  <script type="module" src="app.js?v=7"></script>
 </body>
 </html>

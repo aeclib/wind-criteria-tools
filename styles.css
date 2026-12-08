@@ -166,15 +166,6 @@ code, .mono {
   cursor: not-allowed;
 }
 
-.export-menu-primary {
-  background: var(--accent);
-  color: #fff;
-}
-
-.export-menu-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
 .repo-link {
   display: inline-flex;
   align-items: center;
@@ -231,6 +222,12 @@ input:focus, select:focus {
   color: #fff;
 }
 .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+
+.btn-success {
+  background: var(--success);
+  color: #fff;
+}
+.btn-success:hover:not(:disabled) { background: #15803d; }
 
 .btn-accent {
   background: var(--accent);
