@@ -279,30 +279,68 @@ function sampleCriteriaGrid(gridMeta, grid, easting, northing) {
   const step = gridMeta.contour_step ?? 0.1;
   const minV = gridMeta.min_value ?? 0;
   const maxV = gridMeta.max_value ?? 10;
-  const rounded = Math.round(interp * 100) / 100;
+  const decimals = gridMeta.decimals ?? 2;
+  const unit = (gridMeta.unit || "").trim();
+  const unitSuffix = unit ? ` ${unit}` : "";
+  const bandDec = decimals === 0 ? 0 : 1;
+  const mult = 10 ** decimals;
+  const rounded = Math.round(interp * mult) / mult;
 
-  const bandLo = Math.max(minV, Math.floor((rounded + 1e-9) / step) * step);
-  const bandHi = Math.min(maxV, bandLo + step);
+  let bandLo;
+  let bandHi;
+  if (Array.isArray(gridMeta.contour_levels) && gridMeta.contour_levels.length >= 2) {
+    const sorted = [...gridMeta.contour_levels].map(Number).sort((a, b) => a - b);
+    bandLo = sorted[0];
+    bandHi = sorted[sorted.length - 1];
+    for (let i = 0; i < sorted.length - 1; i += 1) {
+      if (rounded <= sorted[i + 1] + 1e-6) {
+        bandLo = sorted[i];
+        bandHi = sorted[i + 1];
+        break;
+      }
+    }
+    if (rounded >= sorted[sorted.length - 1] - 1e-6) {
+      bandLo = sorted[sorted.length - 1];
+      bandHi = sorted[sorted.length - 1];
+    }
+  } else {
+    bandLo = Math.max(minV, Math.floor((rounded + 1e-9) / step) * step);
+    bandHi = Math.min(maxV, bandLo + step);
+  }
+
   let bandText;
   let pdfBandText;
   if (Math.abs(rounded - bandLo) < 1e-6) {
-    bandText = rounded < maxV ? `on ${bandLo.toFixed(1)} contour` : `>= ${maxV.toFixed(1)}`;
+    bandText =
+      rounded < maxV - 1e-6
+        ? `on ${bandLo.toFixed(bandDec)}${unitSuffix} contour`
+        : `>= ${maxV.toFixed(bandDec)}${unitSuffix}`;
+    pdfBandText = bandText;
+  } else if (Math.abs(rounded - bandHi) < 1e-6) {
+    bandText =
+      rounded < maxV - 1e-6
+        ? `on ${bandHi.toFixed(bandDec)}${unitSuffix} contour`
+        : `>= ${maxV.toFixed(bandDec)}${unitSuffix}`;
     pdfBandText = bandText;
   } else {
-    bandText = `${bandLo.toFixed(1)}–${bandHi.toFixed(1)}`;
-    pdfBandText = `${bandLo.toFixed(1)}-${bandHi.toFixed(1)}`;
+    bandText = `${bandLo.toFixed(bandDec)}–${bandHi.toFixed(bandDec)}${unitSuffix}`;
+    pdfBandText = `${bandLo.toFixed(bandDec)}-${bandHi.toFixed(bandDec)}${unitSuffix}`;
   }
 
+  const formattedValue = `${rounded.toFixed(decimals)}${unitSuffix}`;
   return {
     id: gridMeta.id,
     label: gridMeta.label,
+    shortLabel: gridMeta.short_label || "",
     mode: "continuous",
     value: rounded,
+    unit,
+    formattedValue,
     bandLow: Math.round(bandLo * 100) / 100,
     bandHigh: Math.round(bandHi * 100) / 100,
     subtext: bandText,
-    display: `${rounded.toFixed(2)} (${bandText})`,
-    pdfDisplay: `${rounded.toFixed(2)} (${pdfBandText})`,
+    display: `${formattedValue} (${bandText})`,
+    pdfDisplay: `${formattedValue} (${pdfBandText})`,
   };
 }
 
@@ -465,7 +503,9 @@ function renderCriteriaResults() {
     const valEl = document.createElement("span");
     valEl.className = "criteria-value";
     valEl.textContent =
-      item.mode === "continuous" ? item.value.toFixed(2) : String(item.value);
+      item.mode === "continuous"
+        ? item.formattedValue || item.value.toFixed(2)
+        : String(item.value);
 
     if (item.subtext) {
       const subEl = document.createElement("span");
@@ -828,9 +868,10 @@ async function exportPermitPdf() {
       state.activeSite
         ? `Coords: ${state.activeSite.lat.toFixed(6)}, ${state.activeSite.lon.toFixed(6)} (WGS84)`
         : "Coords: N/A",
-      ...state.activeCriteria.map(
-        (c) => `${c.id.toUpperCase()}: ${c.pdfDisplay || c.display} (verify on map)`
-      ),
+      ...state.activeCriteria.map((c) => {
+        const prefix = c.shortLabel || c.id.replace(/_/g, " ").toUpperCase();
+        return `${prefix}: ${c.pdfDisplay || c.display} (verify on map)`;
+      }),
       `Source: ${state.activeJurisdiction.name} (p.${state.activeSheet.source_page})`,
       `Generated: ${dateStr}`,
     ];
