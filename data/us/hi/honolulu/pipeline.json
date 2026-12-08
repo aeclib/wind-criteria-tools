@@ -45,6 +45,44 @@
         "sheet_id": "EXPOSURE",
         "sheet_label": "Oahu Exposure Category Zones (< 130 ft)"
       }
+    },
+    {
+      "id": "wind_speed_risk_ii",
+      "label": "Basic Wind Speed (Risk II)",
+      "short_label": "Vult (Risk II)",
+      "extractor": "graticule_vector_contours",
+      "pdf": "hawaii/oahu/wind-speed-risk-II.pdf",
+      "start_page": 2,
+      "resolution_m": 25.0,
+      "sor_iters": 300,
+      "scale": 1.0,
+      "unit": "mph",
+      "decimals": 0,
+      "nodata": 0,
+      "contour_step": 10.0,
+      "contour_levels": [120, 130, 140, 150, 160, 170, 180, 200],
+      "min_value": 120.0,
+      "max_value": 200.0,
+      "default_init": 135.0,
+      "out": "data/us/hi/honolulu/wind_speed_risk_ii_grid.png",
+      "land_mask_from_grid": "data/us/hi/honolulu/kzt_grid.png",
+      "sheet_id_regex": "^[A-F][1-6]$",
+      "styles": [
+        { "value": 120.0, "rgb": [56, 168, 0], "width": 1.20 },
+        { "value": 130.0, "rgb": [0, 0, 0], "width": 0.48 },
+        { "value": 140.0, "rgb": [0, 0, 0], "width": 1.20 },
+        { "value": 150.0, "rgb": [230, 0, 0], "width": 0.48 },
+        { "value": 160.0, "rgb": [230, 0, 0], "width": 1.20 },
+        { "value": 170.0, "rgb": [0, 92, 230], "width": 0.48 },
+        { "value": 180.0, "rgb": [0, 92, 230], "width": 1.20 },
+        { "value": 200.0, "rgb": [168, 112, 0], "width": 0.48 }
+      ],
+      "publish_map": {
+        "id": "wind_speed_risk_ii",
+        "label": "Wind Speed (Risk II)",
+        "tile_base_url": "data/us/hi/honolulu/wind_speed_risk_ii_tiles/",
+        "sheet_label_prefix": "Wind Speed Risk II Tile"
+      }
     }
   ]
 }

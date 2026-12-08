@@ -1044,6 +1044,41 @@
         "4": "Exposure D"
       },
       "source_method": "geopdf_vector_boundaries_v1"
+    },
+    {
+      "id": "wind_speed_risk_ii",
+      "label": "Basic Wind Speed (Risk II)",
+      "mode": "continuous",
+      "path": "data/us/hi/honolulu/wind_speed_risk_ii_grid.png",
+      "crs": "EPSG:26904",
+      "bounds_projected": [
+        573950.0,
+        2349575.0,
+        640750.0,
+        2402700.0
+      ],
+      "resolution_m": 25.0,
+      "width": 2672,
+      "height": 2125,
+      "scale": 1.0,
+      "unit": "mph",
+      "decimals": 0,
+      "nodata": 0,
+      "contour_step": 10.0,
+      "min_value": 120.0,
+      "max_value": 200.0,
+      "source_method": "pdf_graticule_vector_contour_laplace_v1",
+      "short_label": "Vult (Risk II)",
+      "contour_levels": [
+        120.0,
+        130.0,
+        140.0,
+        150.0,
+        160.0,
+        170.0,
+        180.0,
+        200.0
+      ]
     }
   ],
   "map_layers": [
@@ -1100,6 +1135,1385 @@
           "rms_error_m": 3.84,
           "calibrated": true,
           "calibration_method": "geopdf_vp_measure"
+        }
+      ]
+    },
+    {
+      "id": "wind_speed_risk_ii",
+      "label": "Wind Speed (Risk II)",
+      "tile_base_url": "data/us/hi/honolulu/wind_speed_risk_ii_tiles/",
+      "sheets": [
+        {
+          "sheet_id": "A3",
+          "source_page": 2,
+          "label": "Wind Speed Risk II Tile A3",
+          "tile_file": "A3.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -158.070221,
+              21.644512
+            ],
+            [
+              -157.961012,
+              21.643867
+            ],
+            [
+              -157.960435,
+              21.722991
+            ],
+            [
+              -158.069703,
+              21.723638
+            ],
+            [
+              -158.070221,
+              21.644512
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.196028048652491e-05,
+            "b": -7.38474483484913e-09,
+            "c": 1.9451113318901657e-09,
+            "d": -8.019017893078112e-05,
+            "tx": -36.88115033864994,
+            "ty": 192.71286543991735
+          },
+          "rms_error_m": 1.49,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "A4",
+          "source_page": 3,
+          "label": "Wind Speed Risk II Tile A4",
+          "tile_file": "A4.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -157.961015,
+              21.643866
+            ],
+            [
+              -157.851792,
+              21.64315
+            ],
+            [
+              -157.851162,
+              21.722274
+            ],
+            [
+              -157.960445,
+              21.722993
+            ],
+            [
+              -157.961015,
+              21.643866
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.19497343548105e-05,
+            "b": -2.033894175363873e-09,
+            "c": 2.5349017206559842e-09,
+            "d": -8.018687089813282e-05,
+            "tx": -37.58782330167324,
+            "ty": 192.70457601970293
+          },
+          "rms_error_m": 1.46,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "B1",
+          "source_page": 4,
+          "label": "Wind Speed Risk II Tile B1",
+          "tile_file": "B1.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -158.289057,
+              21.56662
+            ],
+            [
+              -158.179923,
+              21.566118
+            ],
+            [
+              -158.179469,
+              21.645243
+            ],
+            [
+              -158.288662,
+              21.645747
+            ],
+            [
+              -158.289057,
+              21.56662
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.197362286872535e-05,
+            "b": -6.093862266237567e-09,
+            "c": -5.990665339089594e-10,
+            "d": -8.019533005469111e-05,
+            "tx": -35.49123717670993,
+            "ty": 192.0257015071625
+          },
+          "rms_error_m": 1.28,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "B2",
+          "source_page": 5,
+          "label": "Wind Speed Risk II Tile B2",
+          "tile_file": "B2.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -158.179889,
+              21.566112
+            ],
+            [
+              -158.070772,
+              21.565538
+            ],
+            [
+              -158.070254,
+              21.644673
+            ],
+            [
+              -158.17943,
+              21.645249
+            ],
+            [
+              -158.179889,
+              21.566112
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.198123467193442e-05,
+            "b": -8.977673314913113e-09,
+            "c": -4.2490813890992264e-10,
+            "d": -8.018262683612814e-05,
+            "tx": -36.18932266925428,
+            "ty": 191.995244949199
+          },
+          "rms_error_m": 1.57,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "B3",
+          "source_page": 6,
+          "label": "Wind Speed Risk II Tile B3",
+          "tile_file": "B3.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -158.070736,
+              21.565543
+            ],
+            [
+              -157.961606,
+              21.564899
+            ],
+            [
+              -157.961022,
+              21.644023
+            ],
+            [
+              -158.070211,
+              21.64467
+            ],
+            [
+              -158.070736,
+              21.565543
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.197185729847729e-05,
+            "b": -1.3702726729185982e-08,
+            "c": -7.695592066495917e-12,
+            "d": -8.019052380190753e-05,
+            "tx": -36.872986565672846,
+            "ty": 192.01387258670033
+          },
+          "rms_error_m": 1.29,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "B4",
+          "source_page": 7,
+          "label": "Wind Speed Risk II Tile B4",
+          "tile_file": "B4.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -157.961579,
+              21.564902
+            ],
+            [
+              -157.852443,
+              21.564187
+            ],
+            [
+              -157.851806,
+              21.6433
+            ],
+            [
+              -157.961002,
+              21.644018
+            ],
+            [
+              -157.961579,
+              21.564902
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.196532421656994e-05,
+            "b": -9.353317588827615e-09,
+            "c": 4.139453101810357e-10,
+            "d": -8.019868894805107e-05,
+            "tx": -37.57985152493335,
+            "ty": 192.0331221529379
+          },
+          "rms_error_m": 1.22,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "C1",
+          "source_page": 8,
+          "label": "Wind Speed Risk II Tile C1",
+          "tile_file": "C1.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -158.289456,
+              21.48763
+            ],
+            [
+              -158.180373,
+              21.487135
+            ],
+            [
+              -158.179919,
+              21.56628
+            ],
+            [
+              -158.289062,
+              21.566777
+            ],
+            [
+              -158.289456,
+              21.48763
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.196841616565989e-05,
+            "b": -7.051516664188012e-09,
+            "c": 3.2421092869052837e-09,
+            "d": -8.017571580013166e-05,
+            "tx": -35.48593119479396,
+            "ty": 191.27571802547592
+          },
+          "rms_error_m": 1.08,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "C2",
+          "source_page": 9,
+          "label": "Wind Speed Risk II Tile C2",
+          "tile_file": "C2.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -158.180344,
+              21.487147
+            ],
+            [
+              -158.071261,
+              21.486574
+            ],
+            [
+              -158.070759,
+              21.565688
+            ],
+            [
+              -158.179902,
+              21.566263
+            ],
+            [
+              -158.180344,
+              21.487147
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.196671229898479e-05,
+            "b": 1.2207916428573928e-09,
+            "c": -1.686608458140113e-09,
+            "d": -8.020469091969699e-05,
+            "tx": -36.205064080234365,
+            "ty": 191.34756263903958
+          },
+          "rms_error_m": 1.41,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "C3",
+          "source_page": 10,
+          "label": "Wind Speed Risk II Tile C3",
+          "tile_file": "C3.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -158.07124,
+              21.486574
+            ],
+            [
+              -157.962141,
+              21.485935
+            ],
+            [
+              -157.961585,
+              21.565048
+            ],
+            [
+              -158.070743,
+              21.56569
+            ],
+            [
+              -158.07124,
+              21.486574
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.195556768425031e-05,
+            "b": 4.6144628509693964e-09,
+            "c": 1.9913772049389144e-09,
+            "d": -8.020231960602504e-05,
+            "tx": -36.90690753884086,
+            "ty": 191.3397326692837
+          },
+          "rms_error_m": 1.25,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "C4",
+          "source_page": 11,
+          "label": "Wind Speed Risk II Tile C4",
+          "tile_file": "C4.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -157.962133,
+              21.485917
+            ],
+            [
+              -157.853086,
+              21.4852
+            ],
+            [
+              -157.852458,
+              21.564345
+            ],
+            [
+              -157.961564,
+              21.565065
+            ],
+            [
+              -157.962133,
+              21.485917
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.198282345296415e-05,
+            "b": -4.731463459646797e-09,
+            "c": -3.5593464836353287e-09,
+            "d": -8.016806946156911e-05,
+            "tx": -37.60159492234287,
+            "ty": 191.26156485417863
+          },
+          "rms_error_m": 1.17,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "C5",
+          "source_page": 12,
+          "label": "Wind Speed Risk II Tile C5",
+          "tile_file": "C5.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -157.853054,
+              21.4852
+            ],
+            [
+              -157.743972,
+              21.484416
+            ],
+            [
+              -157.743281,
+              21.563562
+            ],
+            [
+              -157.852422,
+              21.564349
+            ],
+            [
+              -157.853054,
+              21.4852
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.196032460597885e-05,
+            "b": -7.98050990559222e-09,
+            "c": 2.0514779214230174e-10,
+            "d": -8.01634320584699e-05,
+            "tx": -38.28044853171773,
+            "ty": 191.2482136973843
+          },
+          "rms_error_m": 1.06,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "D1",
+          "source_page": 13,
+          "label": "Wind Speed Risk II Tile D1",
+          "tile_file": "D1.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -158.289851,
+              21.408659
+            ],
+            [
+              -158.180812,
+              21.408166
+            ],
+            [
+              -158.180366,
+              21.487291
+            ],
+            [
+              -158.289464,
+              21.487786
+            ],
+            [
+              -158.289851,
+              21.408659
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.196046624873746e-05,
+            "b": -3.23743870701932e-09,
+            "c": 3.8178407556341285e-09,
+            "d": -8.019660388939457e-05,
+            "tx": -35.49038307168931,
+            "ty": 190.6240155592625
+          },
+          "rms_error_m": 1.42,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "D2",
+          "source_page": 14,
+          "label": "Wind Speed Risk II Tile D2",
+          "tile_file": "D2.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -158.180813,
+              21.408164
+            ],
+            [
+              -158.071766,
+              21.4076
+            ],
+            [
+              -158.071249,
+              21.486724
+            ],
+            [
+              -158.180356,
+              21.48729
+            ],
+            [
+              -158.180813,
+              21.408164
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.19537294247008e-05,
+            "b": -1.149799194865085e-08,
+            "c": 3.805025310046172e-09,
+            "d": -8.01948610659267e-05,
+            "tx": -36.1671665493464,
+            "ty": 190.61987301752836
+          },
+          "rms_error_m": 1.29,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "D3",
+          "source_page": 15,
+          "label": "Wind Speed Risk II Tile D3",
+          "tile_file": "D3.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -158.07176,
+              21.407599
+            ],
+            [
+              -157.962725,
+              21.406956
+            ],
+            [
+              -157.962143,
+              21.48608
+            ],
+            [
+              -158.071237,
+              21.486726
+            ],
+            [
+              -158.07176,
+              21.407599
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.195898164449359e-05,
+            "b": -1.6370581453791172e-08,
+            "c": -3.249136687445085e-09,
+            "d": -8.019203056584667e-05,
+            "tx": -36.859089112341934,
+            "ty": 190.61736868887047
+          },
+          "rms_error_m": 1.3,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "D4",
+          "source_page": 16,
+          "label": "Wind Speed Risk II Tile D4",
+          "tile_file": "D4.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -157.96271,
+              21.406953
+            ],
+            [
+              -157.853705,
+              21.406239
+            ],
+            [
+              -157.85307,
+              21.485363
+            ],
+            [
+              -157.962133,
+              21.486081
+            ],
+            [
+              -157.96271,
+              21.406953
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.197373096466713e-05,
+            "b": -1.2122297896001981e-08,
+            "c": -3.4517598611972917e-09,
+            "d": -8.018936669145408e-05,
+            "tx": -37.57849933980369,
+            "ty": 190.6111656886663
+          },
+          "rms_error_m": 1.55,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "D5",
+          "source_page": 17,
+          "label": "Wind Speed Risk II Tile D5",
+          "tile_file": "D5.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -157.853689,
+              21.40625
+            ],
+            [
+              -157.744659,
+              21.405474
+            ],
+            [
+              -157.743968,
+              21.484577
+            ],
+            [
+              -157.853058,
+              21.485357
+            ],
+            [
+              -157.853689,
+              21.40625
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.195632246298557e-05,
+            "b": -9.853498870183627e-09,
+            "c": 3.741872190617962e-09,
+            "d": -8.020744082097717e-05,
+            "tx": -38.273490617851905,
+            "ty": 190.64960649263926
+          },
+          "rms_error_m": 1.28,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "D6",
+          "source_page": 18,
+          "label": "Wind Speed Risk II Tile D6",
+          "tile_file": "D6.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -157.744643,
+              21.405472
+            ],
+            [
+              -157.63564,
+              21.404616
+            ],
+            [
+              -157.634894,
+              21.483719
+            ],
+            [
+              -157.743956,
+              21.484578
+            ],
+            [
+              -157.744643,
+              21.405472
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.196897656176474e-05,
+            "b": -7.247808324495822e-09,
+            "c": -3.388406375322137e-09,
+            "d": -8.020466782584673e-05,
+            "tx": -38.98802663652198,
+            "ty": 190.64752229271204
+          },
+          "rms_error_m": 1.45,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "E1",
+          "source_page": 19,
+          "label": "Wind Speed Risk II Tile E1",
+          "tile_file": "E1.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -158.290221,
+              21.329686
+            ],
+            [
+              -158.181248,
+              21.329184
+            ],
+            [
+              -158.180816,
+              21.40832
+            ],
+            [
+              -158.289847,
+              21.408823
+            ],
+            [
+              -158.290221,
+              21.329686
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.196490345727749e-05,
+            "b": 5.5783228560569935e-09,
+            "c": -4.650117512207209e-09,
+            "d": -8.018708620275862e-05,
+            "tx": -35.5138206163922,
+            "ty": 189.90540553348356
+          },
+          "rms_error_m": 1.57,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "E2",
+          "source_page": 20,
+          "label": "Wind Speed Risk II Tile E2",
+          "tile_file": "E2.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -158.181233,
+              21.329181
+            ],
+            [
+              -158.072256,
+              21.328627
+            ],
+            [
+              -158.071772,
+              21.407762
+            ],
+            [
+              -158.180807,
+              21.408319
+            ],
+            [
+              -158.181233,
+              21.329181
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.196098609405687e-05,
+            "b": 1.0377926054270481e-08,
+            "c": 8.975878754579726e-09,
+            "d": -8.018507932879377e-05,
+            "tx": -36.223239279244424,
+            "ty": 189.89267528569522
+          },
+          "rms_error_m": 1.47,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "E3",
+          "source_page": 21,
+          "label": "Wind Speed Risk II Tile E3",
+          "tile_file": "E3.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -158.072239,
+              21.328631
+            ],
+            [
+              -157.963283,
+              21.327987
+            ],
+            [
+              -157.962735,
+              21.407112
+            ],
+            [
+              -158.07175,
+              21.407758
+            ],
+            [
+              -158.072239,
+              21.328631
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.197048178533444e-05,
+            "b": 6.958680986477222e-09,
+            "c": -5.19608735347574e-09,
+            "d": -8.019324217852357e-05,
+            "tx": -36.92123733496462,
+            "ty": 189.92041587481552
+          },
+          "rms_error_m": 1.42,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "E4",
+          "source_page": 22,
+          "label": "Wind Speed Risk II Tile E4",
+          "tile_file": "E4.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -157.963252,
+              21.32799
+            ],
+            [
+              -157.85431,
+              21.327285
+            ],
+            [
+              -157.8537,
+              21.406398
+            ],
+            [
+              -157.9627,
+              21.407107
+            ],
+            [
+              -157.963252,
+              21.32799
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.1976199944036e-05,
+            "b": 3.5374934542586627e-09,
+            "c": 1.4793185456965498e-09,
+            "d": -8.02009924862914e-05,
+            "tx": -37.61713149343819,
+            "ty": 189.93466599971129
+          },
+          "rms_error_m": 1.57,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "E5",
+          "source_page": 23,
+          "label": "Wind Speed Risk II Tile E5",
+          "tile_file": "E5.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -157.854282,
+              21.327279
+            ],
+            [
+              -157.745321,
+              21.326494
+            ],
+            [
+              -157.744658,
+              21.405618
+            ],
+            [
+              -157.853678,
+              21.406406
+            ],
+            [
+              -157.854282,
+              21.327279
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.19622239375902e-05,
+            "b": 8.319227741382191e-09,
+            "c": -5.687759419114409e-09,
+            "d": -8.018743454213816e-05,
+            "tx": -38.320234979366326,
+            "ty": 189.9070718568484
+          },
+          "rms_error_m": 1.67,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "E6",
+          "source_page": 24,
+          "label": "Wind Speed Risk II Tile E6",
+          "tile_file": "E6.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -157.745321,
+              21.326492
+            ],
+            [
+              -157.636362,
+              21.325645
+            ],
+            [
+              -157.635625,
+              21.404769
+            ],
+            [
+              -157.744643,
+              21.405619
+            ],
+            [
+              -157.745321,
+              21.326492
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.196040578461176e-05,
+            "b": -3.3234568079247036e-09,
+            "c": 9.896496018264866e-10,
+            "d": -8.018370971233884e-05,
+            "tx": -38.991911701476404,
+            "ty": 189.8940591742226
+          },
+          "rms_error_m": 1.48,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "F2",
+          "source_page": 25,
+          "label": "Wind Speed Risk II Tile F2",
+          "tile_file": "F2.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -158.181667,
+              21.250219
+            ],
+            [
+              -158.072748,
+              21.249658
+            ],
+            [
+              -158.072256,
+              21.328761
+            ],
+            [
+              -158.181233,
+              21.329324
+            ],
+            [
+              -158.181667,
+              21.250219
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.196043005722679e-05,
+            "b": 3.304827845367037e-09,
+            "c": 2.467130036061938e-09,
+            "d": -8.021789909403395e-05,
+            "tx": -36.20622162935373,
+            "ty": 189.27277841688078
+          },
+          "rms_error_m": 1.47,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "F3",
+          "source_page": 26,
+          "label": "Wind Speed Risk II Tile F3",
+          "tile_file": "F3.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -158.07273,
+              21.249649
+            ],
+            [
+              -157.963828,
+              21.249024
+            ],
+            [
+              -157.963281,
+              21.328138
+            ],
+            [
+              -158.072241,
+              21.328765
+            ],
+            [
+              -158.07273,
+              21.249649
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.196850480900555e-05,
+            "b": 5.456338272907264e-09,
+            "c": 6.90373181278943e-09,
+            "d": -8.020459539154758e-05,
+            "tx": -36.91649805014919,
+            "ty": 189.23878764622074
+          },
+          "rms_error_m": 1.42,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "F4",
+          "source_page": 27,
+          "label": "Wind Speed Risk II Tile F4",
+          "tile_file": "F4.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -157.963806,
+              21.249021
+            ],
+            [
+              -157.854902,
+              21.248316
+            ],
+            [
+              -157.8543,
+              21.32743
+            ],
+            [
+              -157.963262,
+              21.328138
+            ],
+            [
+              -157.963806,
+              21.249021
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.196449160681261e-05,
+            "b": 7.612141244648704e-09,
+            "c": -4.773758527616172e-10,
+            "d": -8.020182984082132e-05,
+            "tx": -37.61955666713561,
+            "ty": 189.23674903893735
+          },
+          "rms_error_m": 1.63,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "F5",
+          "source_page": 28,
+          "label": "Wind Speed Risk II Tile F5",
+          "tile_file": "F5.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -157.854885,
+              21.248315
+            ],
+            [
+              -157.745984,
+              21.24753
+            ],
+            [
+              -157.745321,
+              21.326644
+            ],
+            [
+              -157.854281,
+              21.327432
+            ],
+            [
+              -157.854885,
+              21.248315
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.196341545886755e-05,
+            "b": 6.513812382503978e-09,
+            "c": -7.8913500246859e-09,
+            "d": -8.01987187971927e-05,
+            "tx": -38.31671292908672,
+            "ty": 189.23402012351806
+          },
+          "rms_error_m": 1.46,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
+        },
+        {
+          "sheet_id": "F6",
+          "source_page": 29,
+          "label": "Wind Speed Risk II Tile F6",
+          "tile_file": "F6.pdf",
+          "page_size_pt": {
+            "width": 792.0,
+            "height": 612.0
+          },
+          "neatline_norm": {
+            "u_min": 0.04273,
+            "u_max": 0.74302,
+            "v_min": 0.0549,
+            "v_max": 0.75729
+          },
+          "bounds_wgs84": [
+            [
+              -157.745968,
+              21.247528
+            ],
+            [
+              -157.637083,
+              21.24669
+            ],
+            [
+              -157.63637,
+              21.325804
+            ],
+            [
+              -157.745313,
+              21.326645
+            ],
+            [
+              -157.745968,
+              21.247528
+            ]
+          ],
+          "utm_to_norm_affine": {
+            "a": 6.197015178956234e-05,
+            "b": 1.2055144071709247e-08,
+            "c": 5.440158428070624e-09,
+            "d": -8.019550755012731e-05,
+            "tx": -39.034373619738105,
+            "ty": 189.2180540733968
+          },
+          "rms_error_m": 1.53,
+          "calibrated": true,
+          "calibration_method": "graticule_ticks_auto"
         }
       ]
     }
